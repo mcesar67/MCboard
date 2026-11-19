@@ -26,3 +26,6 @@ EEVBlog/
 # Instructions for Claude Code, not part of the project
 CLAUDE.md
 .claude/
+
+# Chevron mask dam test boards, made to order and solder, not part of the generator
+tests/ChevronDamTest*/
