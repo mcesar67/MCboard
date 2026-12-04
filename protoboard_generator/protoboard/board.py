@@ -124,19 +124,21 @@ class Board:
 
     def fill(self, margin, slack_x, slack_y):
         """Return the margins grown by the slack, or more to reach --width and --height, split as --array-x and
-        --array-y say."""
+        --array-y say. Centred, the grid goes in the middle of the board, or as near as the margins allow."""
         a = self.args
         grow_x, grow_y = slack_x, slack_y
         if a.width is not None:
             grow_x = max(grow_x, a.width - margin["left"] - margin["right"] - (a.cols - 1) * a.pitch)
         if a.height is not None:
             grow_y = max(grow_y, a.height - margin["top"] - margin["bottom"] - (a.rows - 1) * a.pitch)
-        before_x = {"left": 0, "right": 1}.get(a.array_x, 0.5)
-        before_y = {"top": 0, "bottom": 1}.get(a.array_y, 0.5)
-        margin["left"] += grow_x * before_x
-        margin["right"] += grow_x * (1 - before_x)
-        margin["top"] += grow_y * before_y
-        margin["bottom"] += grow_y * (1 - before_y)
+        for grow, first, second, where in ((grow_x, "left", "right", a.array_x), (grow_y, "top", "bottom", a.array_y)):
+            if where == "centre":
+                total = margin[first] + margin[second] + grow
+                small, large = sorted((first, second), key=lambda side: margin[side])
+                margin[large] = max(margin[large], total / 2)
+                margin[small] = total - margin[large]
+            else:
+                margin[second if where == first else first] += grow
         return margin
 
     def net(self, name):

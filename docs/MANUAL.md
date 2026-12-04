@@ -161,7 +161,7 @@ labels, the name and the mounting holes.
 - With both, the grid is as given, and it is an error if it does not fit.
 
 Either way, the margins grow so that the board is exactly that size. `--array-x` and `--array-y` say where the grid
-goes in the extra room, centred by default. The mounting holes stay 3.0 mm from the edge, so `--width 94 --height 70`
+goes in the extra room; by default it is centred on the board. The mounting holes stay 3.0 mm from the edge, so `--width 94 --height 70`
 puts them on an 88 x 64 mm rectangle. The console says what it chose:
 
 ```text
