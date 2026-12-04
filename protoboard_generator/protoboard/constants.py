@@ -31,7 +31,12 @@ PROJECT_RULES = {
 }
 
 # Limits and distances of the silkscreen, labels, name and mounting holes
-SOLDER_MASK_MIN_WEB = 0.2  # minimum solder mask web (JLCPCB, green mask)
+SOLDER_MASK_MIN_WEB = 0.2  # the least mask web kept beside the islands of --top smt
+SOLDER_MASK_MIN_WIDTH = 0.1  # KiCad's solder_mask_min_width: the least dam JLCPCB and PCBWay make (green, 1 oz);
+                             # KiCad's plot closes webs narrower than it
+DAM_MIN = 0.13             # the least --dam other than 0: JLCPCB's dam for black and white mask, and KiCad's plot of
+                           # a dam is about 0.01 narrower than drawn
+LAND_MIN = 0.1             # the least exposed copper between a dam and the chevron's gap
 ISLAND_SIDE = 0.93         # the square top pads of --top smt; at 0.94 the mask web is exactly the 0.2
                            # minimum, and KiCad closes such a web on plotting, joining openings of two nets
 ISLAND_TIE = 0.4           # the track, under the mask, from an island to its hole's pad

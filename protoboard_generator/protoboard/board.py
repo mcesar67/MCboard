@@ -19,7 +19,8 @@ import uuid
 from .constants import (FORMAT_VERSIONS, GERBER_LAYERS, ISLAND_SIDE, ISLAND_TIE, ISLAND_TIE_INTO_PAD,
                         LABEL_CHAR_WIDTH, LABEL_GAP, LABEL_THICKNESS, LABEL_TO_EDGE,
                         MOUNT_TO_EDGE, MOUNT_TO_LABEL, NAME_GAP, NAME_GAP_TOP, NAME_TO_EDGE, SILK_BAR_SLACK,
-                        CHEVRON_LAYER_NAME, SILK_BAR_STEPS, SILK_TO_PAD, SOLDER_MASK_MIN_WEB, USER_LAYER_NUMBERS,
+                        CHEVRON_LAYER_NAME, DAM_MIN, LAND_MIN, SILK_BAR_STEPS, SILK_TO_PAD, SOLDER_MASK_MIN_WEB,
+                        SOLDER_MASK_MIN_WIDTH, USER_LAYER_NUMBERS,
                         USER_LAYERS, WORKING_CONNECTION_WIDTH, WIRE_LAYER_NAME, WORKING_CONNECTIONS_LAYER,
                         WORKING_LABELS_LAYER)
 from .font import text_extent, text_strokes, text_width
@@ -169,16 +170,64 @@ class Board:
     # Each method that draws does the same two things: it records the shape in self.art, for the
     # Gerbers and the PDF, and appends the same thing to self.items as KiCad text.
 
+    def chevron_directions(self, col, row):
+        """{side: [(dx, dy), ...]} The directions from a hole to the chevrons that touch it, on each side."""
+        a = self.args
+        pattern = self.pattern
+        vertical = [(0, -1)] if row > 0 and pattern.has_chevron(row - 1) else []
+        vertical += [(0, 1)] if pattern.has_chevron(row) else []
+        found = {"B": list(vertical), "F": []}
+        if a.top == "smt":
+            found["F"] = list(vertical)
+            if not pattern.is_bus(row) and not pattern.is_space(row):
+                found["F"] += [(-1, 0)] if col > 0 else []
+                found["F"] += [(1, 0)] if col < a.cols - 1 else []
+        return found
+
+    def mask_opening(self, directions, steps=72):
+        """Points, relative to the hole, of a pad's mask opening cut flat at --mask-cut towards each direction."""
+        a = self.args
+        r = a.pad / 2 + a.mask_margin
+        cut = a.mask_cut
+        lo_x = -cut if (-1, 0) in directions else -r
+        hi_x = cut if (1, 0) in directions else r
+        lo_y = -cut if (0, -1) in directions else -r
+        hi_y = cut if (0, 1) in directions else r
+        # Each point of the circle clamped into the box lies on the edge of the circle cut by the box.
+        return [(min(hi_x, max(lo_x, r * math.cos(2 * math.pi * i / steps))),
+                 min(hi_y, max(lo_y, r * math.sin(2 * math.pi * i / steps)))) for i in range(steps)]
+
     def hole(self, col, row, ref):
-        """Draw one plated hole, with its pad and mask opening on both sides."""
+        """Draw one plated hole, with its pad and mask opening on both sides. With a dam, the opening is cut flat
+        on the side of each chevron, so that the mask between it and the chevron's opening holds the solder back."""
         a = self.args
         net = self.net_text(col, row)
         centre = (self.x(col), self.y(row))
         self.pth.append(centre)
         self.art["F.Cu"].append(("flash", *centre, a.pad))
         self.art["B.Cu"].append(("flash", *centre, a.pad))
-        for layer in ("F.Mask", "B.Mask"):
-            self.art[layer].append(("flash", *centre, a.pad + 2 * a.mask_margin))
+        directions = self.chevron_directions(col, row) if a.dam else {"B": [], "F": []}
+        opening = a.pad + 2 * a.mask_margin
+        mask, extra = "", ""
+        if any(directions.values()):
+            # The pad's own opening shrinks to a circle inside the cuts; drawn shapes on each mask layer give the
+            # rest: the cut opening where there are chevrons, the whole circle where there are none.
+            mask = f" (solder_mask_margin {fmt(a.mask_cut - a.pad / 2)})"
+            for side in ("F", "B"):
+                layer = f"{side}.Mask"
+                if directions[side]:
+                    points = self.mask_opening(directions[side])
+                    self.art[layer].append(("region", [(centre[0] + x, centre[1] + y) for x, y in points]))
+                    pts = " ".join(f"(xy {fmt(x)} {fmt(y)})" for x, y in points)
+                    extra += (f"    (fp_poly (pts {pts}) (stroke (width 0) (type solid)) (fill yes)"
+                              f' (layer "{layer}") (uuid "{new_uuid()}"))\n')
+                else:
+                    self.art[layer].append(("flash", *centre, opening))
+                    extra += (f"    (fp_circle (center 0 0) (end {fmt(opening / 2)} 0) (stroke (width 0) (type solid))"
+                              f' (fill yes) (layer "{layer}") (uuid "{new_uuid()}"))\n')
+        else:
+            for layer in ("F.Mask", "B.Mask"):
+                self.art[layer].append(("flash", *centre, opening))
         self.items.append(
             f'  (footprint "Hole" (layer "F.Cu") (uuid "{new_uuid()}")\n'
             f"    (at {fmt(self.x(col))} {fmt(self.y(row))})\n"
@@ -187,39 +236,59 @@ class Board:
             f"      (effects (font (size 0.4 0.4) (thickness 0.06))) (uuid \"{new_uuid()}\"))\n"
             f'    (property "Value" "hole" (at 0 0 0) (layer "F.Fab") (hide yes)\n'
             f"      (effects (font (size 0.4 0.4) (thickness 0.06))) (uuid \"{new_uuid()}\"))\n"
+            f"{extra}"
             f'    (pad "1" thru_hole circle (at 0 0) (size {fmt(a.pad)} {fmt(a.pad)}) (drill {fmt(a.drill)})'
-            f' (layers "*.Cu" "*.Mask") {net} (uuid "{new_uuid()}"))\n'
+            f' (layers "*.Cu" "*.Mask") {net}{mask} (uuid "{new_uuid()}"))\n'
             f"  )"
         )
 
-    # A chevron is two copper polygons, one on each side of a V-shaped gap, joining two holes one
-    # pitch apart. Each polygon runs into its pad, which is what connects it. With d = chev_depth:
+    # A chevron is two copper polygons, one on each side of a zigzag gap of --teeth V teeth, joining two holes one
+    # pitch apart. Each polygon runs into its pad, which is what connects it. Drawn pointing down, with one tooth:
     #
-    #        +-------------+   y_top: just outside the drill, but inside the pad
-    #        |    upper    |
-    #        '-.         .-'   mid - d/2 - gap_v/2: the sides of the upper half end here
-    #        .  '-.   .-'  .   its tip continues to x = 0, at mid + d/2 - gap_v/2
-    #        |'-.  'v'  .-'|   mid - d/2 + gap_v/2: the sides of the lower half start here
-    #        |   '-. .-'   |   its notch bottoms at x = 0, at mid + d/2 + gap_v/2
+    #        +---+     +---+   y_top: just outside the drill, but inside the pad
+    #            |neck |       under the dam, from --mask-cut to edge = mask_cut + dam
+    #        +---+     +---+   edge: the chevron's mask opening starts here; above it, the pad's is cut flat
+    #        |    upper    |   land: copper exposed between the dam and the gap
+    #        '-.         .-'   mid - d/2 - gap_v/2: the gap's tips on the upper side
+    #        .  '-.   .-'  .
+    #        |'-.  'v'  .-'|   mid + d/2 + gap_v/2: the bottom of the notches on the lower side
+    #        |   '-. .-'   |
     #        |    lower    |
-    #        +-------------+   pitch - y_top
+    #        +---+     +---+   pitch - edge
+    #            |     |
+    #        +---+     +---+   pitch - y_top
     #
-    # The V gives a longer gap than a straight cut, and solder bridges it more easily.
+    # d is the depth of each V, set by the width, the teeth and the angle. The gap's length is w / sin(angle / 2)
+    # for any number of teeth, while d falls as they grow, which leaves room for the land and the dam. The dam
+    # stops the solder from running into the holes, so a little of it bridges the gap. Without a dam, the
+    # chevron is full width up to y_top and one mask opening runs from pad to pad.
 
     def chevron_geometry(self):
-        """Polygons (relative to the upper hole) of the two chevron halves."""
+        """Polygons (relative to the upper hole) of the two chevron halves, the zigzag's middle line, and the
+        numbers that place them."""
         a = self.args
-        p, w, d, g = a.pitch, a.chev_width, a.chev_depth, a.gap
+        p, w, g = a.pitch, a.chev_width, a.gap
         mid = p / 2
-        gap_v = g * math.sqrt(1 + (2 * d / w) ** 2)  # gap measured vertically
+        half_angle = math.radians(a.chev_angle / 2)
+        d = (w / a.teeth / 2) / math.tan(half_angle)
+        gap_v = g / math.sin(half_angle)               # gap measured vertically
         y_top = a.drill / 2 + 0.05                     # stay clear of the drill
-        upper = [(-w / 2, y_top), (w / 2, y_top),
-                 (w / 2, mid - d / 2 - gap_v / 2), (0, mid + d / 2 - gap_v / 2),
-                 (-w / 2, mid - d / 2 - gap_v / 2)]
-        lower = [(-w / 2, mid - d / 2 + gap_v / 2), (0, mid + d / 2 + gap_v / 2),
-                 (w / 2, mid - d / 2 + gap_v / 2), (w / 2, p - y_top),
-                 (-w / 2, p - y_top)]
-        return upper, lower, y_top, mid, gap_v
+        zigzag = [(-w / 2 + k * w / a.teeth / 2, mid - d / 2 if k % 2 == 0 else mid + d / 2)
+                  for k in range(2 * a.teeth + 1)]
+        edge = a.mask_cut + a.dam if a.dam else y_top
+        n = a.neck if a.dam and a.neck < w else w
+        if n < w:
+            top = [(-n / 2, y_top), (n / 2, y_top), (n / 2, edge), (w / 2, edge)]
+            top_end = [(-w / 2, edge), (-n / 2, edge)]
+            bottom = [(w / 2, p - edge), (n / 2, p - edge), (n / 2, p - y_top),
+                      (-n / 2, p - y_top), (-n / 2, p - edge), (-w / 2, p - edge)]
+        else:
+            top, top_end = [(-w / 2, y_top), (w / 2, y_top)], []
+            bottom = [(w / 2, p - y_top), (-w / 2, p - y_top)]
+        upper = top + [(x, y - gap_v / 2) for x, y in reversed(zigzag)] + top_end
+        lower = [(x, y + gap_v / 2) for x, y in zigzag] + bottom
+        return upper, lower, zigzag, dict(y_top=y_top, mid=mid, depth=d, gap_v=gap_v, edge=edge,
+                                          land=mid - d / 2 - gap_v / 2 - edge)
 
     # Called first in build(), so that impossible option values stop with a clear message.
 
@@ -227,27 +296,47 @@ class Board:
         """Exit with every error found if the dimensions cannot make a sound board."""
         a = self.args
         r = a.pad / 2
-        w, d = a.chev_width, a.chev_depth
-        _, _, y_top, mid, gap_v = self.chevron_geometry()
+        w = a.chev_width
         errors = []
+        if a.teeth < 1:
+            errors.append("--teeth must be 1 or more")
+        if not 30 <= a.chev_angle < 180:
+            errors.append("--chev-angle must be from 30 to less than 180 degrees")
+        if a.dam and a.dam < DAM_MIN:
+            errors.append(f"--dam below {fmt(DAM_MIN)} mm: too narrow for the fabs and KiCad's plot; 0 for none")
+        if a.dam and not 0 < a.neck <= w:
+            errors.append("--neck must be more than 0 and no wider than the chevron")
+        if errors:
+            sys.exit("Invalid geometry:\n  - " + "\n  - ".join(errors))
+        _, _, zigzag, at = self.chevron_geometry()
+        y_top, gap_v = at["y_top"], at["gap_v"]
         if a.drill >= a.pad:
             errors.append("pad must be larger than the drill")
         if a.pad >= a.pitch:
             errors.append("pad does not fit in the pitch")
         if w / 2 >= r:
             errors.append("chevron is wider than the pad")
-        elif y_top >= math.sqrt(r * r - (w / 2) ** 2):
+        elif y_top >= math.sqrt(r * r - (min(w, a.neck) if a.dam else w) ** 2 / 4):
             errors.append("chevron corners do not sit on the pad; make the chevron narrower")
+        if a.dam:
+            if not y_top < a.mask_cut < r:
+                errors.append(f"--mask-cut must be between {fmt(y_top)} (the drill and its clearance) and the pad's "
+                              f"edge, {fmt(r)}")
+            elif at["land"] < LAND_MIN - 1e-9:
+                errors.append(f"only {at['land']:.2f} of copper exposed between the dam and the gap; at least "
+                              f"{fmt(LAND_MIN)} is needed: make --dam, --mask-cut or --gap smaller, or --teeth more")
         # The gap must not touch any pad: sample the gap edges.
-        for i in range(21):
-            x = -w / 2 + w * i / 20
-            frac = 1 - abs(x) / (w / 2)
-            centre = mid - d / 2 + d * frac
+        for i in range(20 * a.teeth + 1):
+            x = -w / 2 + w * i / (20 * a.teeth)
+            k = min(int((x + w / 2) / (w / a.teeth / 2)), 2 * a.teeth - 1)
+            (x0, y0), (x1, y1) = zigzag[k], zigzag[k + 1]
+            centre = y0 + (y1 - y0) * (x - x0) / (x1 - x0)
             gap_top, gap_bottom = centre - gap_v / 2, centre + gap_v / 2
             pad_upper = math.sqrt(max(r * r - x * x, 0))
             pad_lower = a.pitch - pad_upper
             if gap_top < pad_upper + 0.05 or gap_bottom > pad_lower - 0.05:
-                errors.append("chevron gap runs too close to a pad; reduce depth or gap")
+                errors.append("chevron gap runs too close to a pad; reduce the gap, or the depth with more teeth or "
+                              "a wider angle")
                 break
         if a.gap < 0.15:
             errors.append("gap below 0.15 mm: probably outside manufacturing tolerances")
@@ -259,10 +348,10 @@ class Board:
             sys.exit("Invalid geometry:\n  - " + "\n  - ".join(errors))
 
     def chevron(self, col, row, to_col, to_row, side, ref):
-        """Chevron solder jumper between two neighbouring holes, with the tip pointing from the first
+        """Chevron solder jumper between two neighbouring holes, with the tips pointing from the first
         to the second. side is "B" or "F", the copper and mask layers it goes on."""
         a = self.args
-        upper, lower, y_top, mid, gap_v = self.chevron_geometry()
+        upper, lower, _, at = self.chevron_geometry()
         net1, net2 = self.net_text(col, row), self.net_text(to_col, to_row)
         copper, mask_layer = f"{side}.Cu", f"{side}.Mask"
         # chevron_geometry() draws it pointing down; this turns it to the direction asked for.
@@ -272,11 +361,13 @@ class Board:
             """Rotate points given along the x axis to the direction of this chevron."""
             return [(u * vy + v * vx, -u * vx + v * vy) for u, v in points]
 
-        # Custom pad anchors: inside each polygon, away from the drill.
-        anchor1 = turned([(0, (y_top + (mid - a.chev_depth / 2 - gap_v / 2)) / 2)])[0]
-        anchor2 = turned([(0, (a.pitch - y_top + (mid + a.chev_depth / 2 + gap_v / 2)) / 2)])[0]
+        # Custom pad anchors: inside each polygon, away from the drill, and as far from the middle as each other,
+        # which is how a placed board's reader finds the second hole.
+        anchor_y = (at["y_top"] + at["mid"] - at["depth"] / 2 - at["gap_v"] / 2) / 2
+        anchor1 = turned([(0, anchor_y)])[0]
+        anchor2 = turned([(0, a.pitch - anchor_y)])[0]
         upper, lower = turned(upper), turned(lower)
-        centre = turned([(0, mid)])[0]
+        centre = turned([(0, at["mid"])])[0]
 
         # KiCad pads need an anchor point, and their custom shape is relative to it. The polygons
         # were computed relative to the first hole, so here they are shifted to their anchor.
@@ -285,12 +376,14 @@ class Board:
             pts = " ".join(f"(xy {fmt(px - anchor[0])} {fmt(py - anchor[1])})" for px, py in points)
             return f"(gr_poly (pts {pts}) (width 0) (fill yes))"
 
-        # The mask opening is one rectangle over the whole chevron, gap included: the gap has to be
-        # exposed or it could not be bridged with solder.
+        # The mask opening is one rectangle over the chevron, gap included: the gap has to be exposed or it could
+        # not be bridged with solder. With a dam it starts at the dam, and the pads have no opening of their own,
+        # which would cover it; without one it runs from pad to pad and contains the pads' own openings.
         half_w = a.chev_width / 2 + a.mask_margin
-        mask = turned([(-half_w, y_top), (half_w, y_top),
-                       (half_w, a.pitch - y_top), (-half_w, a.pitch - y_top)])
+        edge = at["edge"]
+        mask = turned([(-half_w, edge), (half_w, edge), (half_w, a.pitch - edge), (-half_w, a.pitch - edge)])
         mask_pts = " ".join(f"(xy {fmt(px)} {fmt(py)})" for px, py in mask)
+        pad_layers = f'"{copper}"' if a.dam else f'"{copper}" "{mask_layer}"'
         anchor_size = 0.2
 
         def on_sheet(points):
@@ -299,7 +392,6 @@ class Board:
 
         self.art[copper].append(("region", on_sheet(upper)))
         self.art[copper].append(("region", on_sheet(lower)))
-        # This opening contains those of the two halves, each expanded by the mask margin.
         self.art[mask_layer].append(("region", on_sheet(mask)))
         self.items.append(
             f'  (footprint "ChevronJumper" (layer "F.Cu") (uuid "{new_uuid()}")\n'
@@ -312,11 +404,11 @@ class Board:
             f"    (fp_poly (pts {mask_pts}) (stroke (width 0) (type solid)) (fill yes)"
             f' (layer "{mask_layer}") (uuid "{new_uuid()}"))\n'
             f'    (pad "1" smd custom (at {fmt(anchor1[0])} {fmt(anchor1[1])}) (size {anchor_size} {anchor_size})'
-            f' (layers "{copper}" "{mask_layer}") {net1}\n'
+            f" (layers {pad_layers}) {net1}\n"
             f"      (options (clearance outline) (anchor circle))\n"
             f"      (primitives {poly(upper, anchor1)}) (uuid \"{new_uuid()}\"))\n"
             f'    (pad "2" smd custom (at {fmt(anchor2[0])} {fmt(anchor2[1])}) (size {anchor_size} {anchor_size})'
-            f' (layers "{copper}" "{mask_layer}") {net2}\n'
+            f" (layers {pad_layers}) {net2}\n"
             f"      (options (clearance outline) (anchor circle))\n"
             f"      (primitives {poly(lower, anchor2)}) (uuid \"{new_uuid()}\"))\n"
             f"  )"
@@ -1016,7 +1108,7 @@ class Board:
             f"{extra_layers}"
             f"  )\n"
             f"  (setup (pad_to_mask_clearance {fmt(a.mask_margin)})"
-            f" (solder_mask_min_width {fmt(SOLDER_MASK_MIN_WEB)})"
+            f" (solder_mask_min_width {fmt(SOLDER_MASK_MIN_WIDTH)})"
             # On the first hole, so that KiCad's grid falls on the holes whenever it divides the pitch.
             f" (grid_origin {fmt(self.x(0))} {fmt(self.y(0))}))\n"
             f"{nets}"

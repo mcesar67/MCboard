@@ -74,6 +74,8 @@ The default board repeats every 6 rows:
 
 Close a chevron between the 2 and 3 groups and they become a strip of 5, as on a breadboard. Close the others to
 reach a bus. All tracks are on the bottom side, under solder mask: only the pads and the chevrons are exposed.
+A thin strip of mask, the dam, keeps each chevron apart from its two pads, so that the solder stays on the chevron
+instead of running into the holes, and a small drop closes it.
 
 | Top | Bottom |
 |---|---|
@@ -337,13 +339,15 @@ The default dimensions, in mm, fit those rules:
 | Drill | 1.0, which takes square header pins and common leads | `--drill` |
 | Pad | 1.6 | `--pad` |
 | Strip track / bus width | 1.0 / 1.0 | `--track`, `--bus` |
-| Chevron gap / width / V depth | 0.25 / 1.0 / 0.3 | `--gap`, `--chev-width`, `--chev-depth` |
+| Chevron gap / width | 0.15 / 1.0 | `--gap`, `--chev-width` |
+| Chevron zigzag: V teeth / angle of each V | 3 / 120 degrees | `--teeth`, `--chev-angle` |
+| Chevron mask dam / where the pad's opening is cut flat / copper width under the dam | 0.15 / 0.65 from the hole centre / 0.4 | `--dam`, `--mask-cut`, `--neck` |
 | Solder mask expansion | 0.05 | `--mask-margin` |
 | Silkscreen line | 0.15 | `--silk-width` |
 | Margin on sides with / without mounting holes | 8.5 / 4.0 | `--margin`, `--margin-plain` |
 
-The generator refuses values that would break the board, such as a bus wider than the pads or a chevron gap below
-0.15. Change the others only if you know why, and run DRC afterwards.
+The generator refuses values that would break the board, such as a bus wider than the pads, a chevron gap below
+0.15, a dam below 0.13 or less than 0.1 of copper exposed between the dam and the gap. Change the others only if you know why, and run DRC afterwards.
 
 ## 1.10 Check the board
 
@@ -358,7 +362,7 @@ A clean result has 0 violations and 0 unconnected pads. To confirm that the fab 
 that must fail; it gives annular width violations on its 28 pads:
 
 ```bash
-python3 generate_protoboard.py --cols 4 --rows 7 --pad 1.3 --chev-width 0.6 --chev-depth 0.2 -o check/bad
+python3 generate_protoboard.py --cols 4 --rows 7 --pad 1.3 --chev-width 0.6 --mask-cut 0.6 -o check/bad
 kicad-cli pcb drc --severity-all -o check/bad.rpt check/bad.kicad_pcb
 ```
 
@@ -405,7 +409,7 @@ To choose a pattern for a part, count how many free holes each pin keeps: a stri
 | `--mount-*`, `--array-x`, `--array-y`, `--mount-spacing`, `--mount-drill`, `--no-mount-holes` | Mounting holes, see [1.8](#18-mounting-holes). |
 | `--fab` | Design rules, see [1.9](#19-fab-rules-and-dimensions). |
 | `--kicad 9\|10` | The KiCad version whose file format to write (10). |
-| `--pitch`, `--drill`, `--pad`, `--track`, `--bus`, `--gap`, `--chev-width`, `--chev-depth`, `--mask-margin`, `--margin`, `--margin-plain` | Dimensions. |
+| `--pitch`, `--drill`, `--pad`, `--track`, `--bus`, `--gap`, `--chev-width`, `--teeth`, `--chev-angle`, `--dam`, `--mask-cut`, `--neck`, `--mask-margin`, `--margin`, `--margin-plain` | Dimensions. |
 | `--origin-x`, `--origin-y` | Where the board's corner sits on KiCad's drawing sheet (50, 50). |
 | `--working-copy` | Also write the working copy for planning, see [2.3](#23-prepare-the-board). |
 | `--wire-layers` | Inner copper layers for wires in the working copy, up to 29 (1), see [2.3](#23-prepare-the-board). |

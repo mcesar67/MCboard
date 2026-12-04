@@ -100,9 +100,19 @@ def main():
     ap.add_argument("--pad", type=float, default=1.6, help="pad diameter in mm (1.6)")
     ap.add_argument("--track", type=float, default=1.0, help="strip track width in mm (1.0)")
     ap.add_argument("--bus", type=float, default=1.0, help="horizontal bus width in mm (1.0)")
-    ap.add_argument("--gap", type=float, default=0.25, help="chevron gap, perpendicular, in mm (0.25)")
+    ap.add_argument("--gap", type=float, default=0.15, help="chevron gap, perpendicular, in mm (0.15)")
     ap.add_argument("--chev-width", type=float, default=1.0, help="chevron width in mm (1.0)")
-    ap.add_argument("--chev-depth", type=float, default=0.3, help="depth of the chevron V in mm (0.3)")
+    ap.add_argument("--teeth", type=int, default=3, help="V teeth of the chevron's zigzag gap (3)")
+    ap.add_argument("--chev-angle", type=float, default=120.0,
+                    help="included angle of each V of the gap, in degrees (120)")
+    ap.add_argument("--dam", type=float, default=0.15,
+                    help="width of the solder mask dam between each pad and the chevron's exposed copper, in mm "
+                         "(0.15); 0 leaves one opening from pad to pad")
+    ap.add_argument("--mask-cut", type=float, default=0.65,
+                    help="where the pad's mask opening is cut flat on the side of a chevron, and the dam starts, "
+                         "from the hole centre in mm (0.65)")
+    ap.add_argument("--neck", type=float, default=0.4,
+                    help="width of the chevron's copper under the dam, in mm (0.4); the chevron width for none")
     ap.add_argument("--mask-margin", type=float, default=0.05, help="solder mask expansion in mm (0.05)")
     ap.add_argument("--margin", type=float,
                     help="distance from board edge to the first hole centre on sides with "

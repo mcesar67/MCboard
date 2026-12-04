@@ -107,9 +107,44 @@ Islands let a SOT-23 reach 3 separate strips, which the chevrons alone do badly 
 - Computed with typical sizes (foot 0.42 x 0.5, feet at +-0.95 and +-1.1), not datasheets: 82 % of the worst foot on
   copper, 0.22 from the next net, and x +-0.15, y +-0.05 to 0.09 keeps 0.15. SOT-23-6 was given up: its only position
   with 6 separate nets had about 0.02 of tolerance.
-- The mask web beside a chevron is 0.205. At 0.94, with a web of exactly 0.2, KiCad's plot closed it and joined the
-  openings of an island and a chevron, while the zip and DRC showed nothing. `island_errors()` requires more than the
-  minimum for that reason.
+- The mask web beside a chevron is 0.205. At 0.94, with a web of exactly 0.2 and `solder_mask_min_width` 0.2, KiCad's
+  plot closed it and joined the openings of an island and a chevron, while the zip and DRC showed nothing.
+  `island_errors()` still requires more than 0.2 (`SOLDER_MASK_MIN_WEB`) there, although the board's
+  `solder_mask_min_width` is now 0.1 for the chevron dams: an island and a chevron are different nets, and the islands
+  were laid out for it.
+
+## Chevron
+
+The first fabricated boards had one mask opening from pad to pad over each chevron, with a single V gap of 0.25. They
+were hard to close: the solder ran into the holes and balled on each half, and bridged only once both holes were
+full. A mask dam between each pad and the chevron is what fixes it; silkscreen cannot be the dam, as the fabs clip it
+from openings and its clearances need about 0.45 a side.
+
+The geometry (`Board.chevron_geometry()`, drawn pointing down from the first hole):
+
+- The pad's mask opening is cut flat at `--mask-cut` 0.65 from the hole centre, on the side of each chevron only. With
+  `--top smt` the top openings are cut on up to four sides. The pad's own opening shrinks to a circle of that radius
+  (a negative `solder_mask_margin`), and a polygon on each mask layer gives the rest: the cut shape, or the whole
+  circle on a side with no chevron. The chevron's pads have no mask opening of their own.
+- A dam of `--dam` 0.15 follows, over continuous copper, and the chevron's opening is a rectangle from there to the
+  other dam. So the dam is a straight bar.
+- Under the dam the copper narrows to `--neck` 0.4; on the test boards the variant with the neck closed better.
+- The gap is a zigzag of `--teeth` 3 V teeth with an included angle of `--chev-angle` 120. Its length is
+  `w / sin(angle / 2)` for any number of teeth, while the depth `(w / teeth / 2) / tan(angle / 2)` falls as they grow,
+  which leaves room for the dam and the land. A single V of the same angle would be 0.29 deep.
+- The land, the copper exposed between the dam and the gap, is 0.34 at the tips of the zigzag and 0.43 in the valleys.
+  The generator rejects less than 0.1 (`LAND_MIN`) and a dam below 0.13 (`DAM_MIN`).
+- `--dam 0` gives the old chevron, with one opening from pad to pad; with `--gap 0.25 --teeth 1 --chev-angle 118.07`
+  it is the chevron of the first boards.
+
+Two test boards of 16 variants each compared the number of teeth (1 to 4), the angle (100 and 120), gap (0.15 to 0.25),
+dam (0.15 to 0.30), the cut (0.65 and 0.70), width (0.8 and 1.0), the neck, and a dam that follows the zigzag against a
+straight one. What closed best was a small gap and a small dam, so that what they give up goes to the land, with the
+neck. The default puts these together: gap 0.15 as S9, dam 0.15 as S6, neck 0.4 as S12, which no single variant had.
+
+Fab figures (checked 2026-11-18): JLCPCB makes a mask dam of 0.10 in green, red, yellow, blue and purple at 1 oz, 0.13
+in black and white, 0.20 at 2 oz; PCBWay 0.10 in green, 0.15 in other colours. KiCad's plot of a dam is about 0.01
+narrower than drawn. The default dam meets all of these at 1 oz.
 
 ## Dimensions (mm)
 
@@ -120,11 +155,12 @@ Islands let a SOT-23 reach 3 separate strips, which the chevrons alone do badly 
 | Pad | 1.6 | 0.3 annular ring; leaves 0.94 between pads for the chevron |
 | Strip track | 1.0 | |
 | Bus | 1.0 | Must not exceed the pad diameter, or it encroaches on the chevrons (rejected) |
-| Chevron gap | 0.25 | Perpendicular; anything below 0.15 is rejected |
-| Chevron width / V depth | 1.0 / 0.3 | Gap is centred between the two pads |
+| Chevron gap | 0.15 | Perpendicular; anything below 0.15 is rejected. Pad to pad minimum of JLCPCB's rules |
+| Chevron width / teeth / angle | 1.0 / 3 / 120 | Zigzag gap 0.10 deep, centred between the two pads. See [Chevron](#chevron) |
+| Mask cut / dam / neck | 0.65 / 0.15 / 0.4 | Land 0.34 at the tips to 0.43 in the valleys |
 | Island / tie | 0.93 / 0.4 | Web 0.205 to the chevrons, 0.218 to the pads |
 | Mask expansion | 0.05 | |
-| Mask minimum web | 0.2 | JLCPCB, green mask |
+| Mask minimum web | 0.1 (dams), 0.2 (islands) | `solder_mask_min_width` 0.1: JLCPCB and PCBWay, green, 1 oz |
 | Silkscreen line / to pad | 0.15 / 0.15 | Clearance measured from the mask opening |
 | Silkscreen bar | Track or bus width | Ends curve around the pad at 1.0 from the hole centre |
 | Margin, sides with holes | 8.5 | Fits M3 holes outside labels of up to two letters |
@@ -421,6 +457,9 @@ on `MCboard.Wires<n>` a wire, on `MCboard.Chevrons` a closed chevron.
   group's edge.
 - **More than one island row per group:** more places, not more parts, since the strips are shared.
 - **Chevrons between two bus rows:** a closed one would short two supplies.
+- **One mask opening from pad to pad over a chevron:** the solder runs into the holes. It is still `--dam 0`.
+- **Silkscreen as the chevron's dam:** the fabs clip silkscreen from openings.
+- **A dam that follows the zigzag:** a straight one is simpler and leaves more land at the same narrowest web.
 
 ## Design rules
 
@@ -450,9 +489,11 @@ kicad-cli pcb drc --severity-all -o /tmp/check/drc.rpt /tmp/check/proto.kicad_pc
 - After changing anything drawn, compare the zip with `kicad-cli pcb export gerbers` and `export drill` on the same
   `.kicad_pcb`: same geometry, shifted by the origin (KiCad: x + 50, y - 50 - board height, by default). Also export and
   look at B.Cu, B.Mask and F.SilkS.
-- KiCad's own mask Gerber is regions merged with `solder_mask_min_width`, so compare openings by region. With `--top smt`
-  it has one region per island, 16 on a 6x13 (27 in all); fewer means a web was closed.
-- To confirm that the fab rules are loaded, `--cols 4 --rows 7 --pad 1.3 --chev-width 0.6 --chev-depth 0.2` must give
+- KiCad's own mask Gerber is regions merged with `solder_mask_min_width`, so compare openings by region. Every hole,
+  chevron, island and mounting hole has its own: a 6x13 with `--top smt` has 184 on F.Mask (78 holes, 86 chevrons, 16
+  islands, 4 mounting holes) and 118 on B.Mask; fewer means a web was closed. The narrowest web, a dam, is 0.14 in
+  KiCad's plot and 0.15 in the zip; `tests/ChevronDamTest_2/check_webs.py` (git-ignored) measures it per column.
+- To confirm that the fab rules are loaded, `--cols 4 --rows 7 --pad 1.3 --chev-width 0.6 --mask-cut 0.6` must give
   annular width violations on its 28 pads (0.15 ring against a 0.18 minimum).
 - Rendering the exported SVG with ImageMagick can show a false notch in a silkscreen line near a `4`. The Gerber has no
   such notch; check the Gerber before treating one as real.
