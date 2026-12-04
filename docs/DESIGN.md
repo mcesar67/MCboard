@@ -128,7 +128,8 @@ The geometry (`Board.chevron_geometry()`, drawn pointing down from the first hol
   circle on a side with no chevron. The chevron's pads have no mask opening of their own.
 - A dam of `--dam` 0.15 follows, over continuous copper, and the chevron's opening is a rectangle from there to the
   other dam. So the dam is a straight bar.
-- Under the dam the copper narrows to `--neck` 0.4; on the test boards the variant with the neck closed better.
+- Under the dam the copper narrows to `--neck` 0.5, the strip track width; on the test boards the variant with a
+  0.4 neck closed better.
 - The gap is a zigzag of `--teeth` 3 V teeth with an included angle of `--chev-angle` 120. Its length is
   `w / sin(angle / 2)` for any number of teeth, while the depth `(w / teeth / 2) / tan(angle / 2)` falls as they grow,
   which leaves room for the dam and the land. A single V of the same angle would be 0.29 deep.
@@ -140,7 +141,8 @@ The geometry (`Board.chevron_geometry()`, drawn pointing down from the first hol
 Two test boards of 16 variants each compared the number of teeth (1 to 4), the angle (100 and 120), gap (0.15 to 0.25),
 dam (0.15 to 0.30), the cut (0.65 and 0.70), width (0.8 and 1.0), the neck, and a dam that follows the zigzag against a
 straight one. What closed best was a small gap and a small dam, so that what they give up goes to the land, with the
-neck. The default puts these together: gap 0.15 as S9, dam 0.15 as S6, neck 0.4 as S12, which no single variant had.
+neck. The default puts these together: gap 0.15 as S9, dam 0.15 as S6, and a neck as S12, which no single variant
+had. The test boards had 0.5 strip tracks, as the default.
 
 Fab figures (checked 2026-11-18): JLCPCB makes a mask dam of 0.10 in green, red, yellow, blue and purple at 1 oz, 0.13
 in black and white, 0.20 at 2 oz; PCBWay 0.10 in green, 0.15 in other colours. KiCad's plot of a dam is about 0.01
@@ -153,11 +155,11 @@ narrower than drawn. The default dam meets all of these at 1 oz.
 | Pitch | 2.54 | |
 | Drill | 1.0 | Fits square header pins (0.64, about 0.9 diagonal) and common leads |
 | Pad | 1.6 | 0.3 annular ring; leaves 0.94 between pads for the chevron |
-| Strip track | 1.0 | |
+| Strip track | 0.5 | As on the chevron test boards |
 | Bus | 1.0 | Must not exceed the pad diameter, or it encroaches on the chevrons (rejected) |
 | Chevron gap | 0.15 | Perpendicular; anything below 0.15 is rejected. Pad to pad minimum of JLCPCB's rules |
 | Chevron width / teeth / angle | 1.0 / 3 / 120 | Zigzag gap 0.10 deep, centred between the two pads. See [Chevron](#chevron) |
-| Mask cut / dam / neck | 0.65 / 0.15 / 0.4 | Land 0.34 at the tips to 0.43 in the valleys |
+| Mask cut / dam / neck | 0.65 / 0.15 / 0.5 | Land 0.34 at the tips to 0.43 in the valleys |
 | Island / tie | 0.93 / 0.4 | Web 0.205 to the chevrons, 0.218 to the pads |
 | Mask expansion | 0.05 | |
 | Mask minimum web | 0.1 (dams), 0.2 (islands) | `solder_mask_min_width` 0.1: JLCPCB and PCBWay, green, 1 oz |

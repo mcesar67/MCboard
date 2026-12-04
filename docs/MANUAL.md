@@ -338,10 +338,10 @@ The default dimensions, in mm, fit those rules:
 | Pitch | 2.54 | `--pitch` |
 | Drill | 1.0, which takes square header pins and common leads | `--drill` |
 | Pad | 1.6 | `--pad` |
-| Strip track / bus width | 1.0 / 1.0 | `--track`, `--bus` |
+| Strip track / bus width | 0.5 / 1.0 | `--track`, `--bus` |
 | Chevron gap / width | 0.15 / 1.0 | `--gap`, `--chev-width` |
 | Chevron zigzag: V teeth / angle of each V | 3 / 120 degrees | `--teeth`, `--chev-angle` |
-| Chevron mask dam / where the pad's opening is cut flat / copper width under the dam | 0.15 / 0.65 from the hole centre / 0.4 | `--dam`, `--mask-cut`, `--neck` |
+| Chevron mask dam / where the pad's opening is cut flat / copper width under the dam | 0.15 / 0.65 from the hole centre / 0.5 | `--dam`, `--mask-cut`, `--neck` |
 | Solder mask expansion | 0.05 | `--mask-margin` |
 | Silkscreen line | 0.15 | `--silk-width` |
 | Margin on sides with / without mounting holes | 8.5 / 4.0 | `--margin`, `--margin-plain` |
