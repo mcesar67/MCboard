@@ -188,9 +188,21 @@ narrower than drawn. The default dam meets all of these at 1 oz.
 - Which sides are the longer ones is decided by the array, `cols >= rows`, or by the size it needs once grown
   (`stretched_array()`), so the strips can end up on what is now the shorter side of a nearly square board.
 - A side with no holes uses the smaller `--margin-plain`, so that the board is no wider than it needs to be.
-- A side given by hand inherits nothing from the opposite one. There is deliberately no option for the distance between
-  opposite strips: it follows from the array plus the margins, or from the other pair's `3x40`, and is not a multiple
-  of 5.
+
+## Board size
+
+- `--width` and `--height` are the outside size. Without `--cols` or `--rows`, `fit_grid()` in `cli.py` starts from
+  the most that would fit with the smallest margin and lowers the count until `Board.board_size()` fits, since the
+  margins depend on the grid: a longer grid can put mounting holes on the short sides too. `--rows` only takes values
+  from `ideal_rows()`, so the board ends on a whole bus.
+- With a count as well, the count is kept, and a grid that does not fit is an error that gives the least size.
+- The room left over goes into the margins, in `Board.fill()`, the same place as the growth from `3x40`. Centred, the
+  margins end up equal where they can, so the grid is in the middle of the board even when one side has mounting holes
+  and the other does not. `Board.slack` keeps only the growth from the holes, which the console reports.
+- The longer sides, which take the corner strips, are still decided by the grid, not by the size asked for.
+- A side given by hand inherits nothing from the opposite one. The distance between opposite strips has no option of
+  its own and is not a multiple of 5: it is the board size less 2 x `MOUNT_TO_EDGE`, and `--width` and `--height` set
+  that size.
 - Where strips meet, holes in the same place are one, which is how strips share a corner. Holes closer than 5 mm (or the
   drill plus 0.5, if larger): `3x40` beats `3` or `x40`, which beat automatic, and otherwise the corner strips win.
   Two `3x40`-style sides colliding is an error, as neither may give way.
@@ -223,8 +235,10 @@ The generator writes these itself, without KiCad, from a copy of the geometry ke
   The bottom side is seen from below, so its text reads normally. The scale is the largest of 200 %, 141 % and 100 % at
   which both sides fit, rotated only if that gains scale; otherwise a page per side, and no PDF if one side does not fit
   at 100 %.
-- The scale note, the mounting hole distances and the command line do not count for the fit, so they never lower the
-  scale; on a board that nearly fills the page they enter the margin (by at most 5 mm, 9.5 mm and one line).
+- The scale note, the notes above the drawing (the board size and the mounting hole distances) and the command line do
+  not count for the fit, so they never lower the scale; on a board that nearly fills the page they enter the margin
+  (by at most 5 mm, 13.1 mm and one line). A 180 x 270 board, the tallest that fits at 100 %, has its size line about
+  2 mm from the top of the page.
 - With `--working-copy`, the console and the PDF list the working copy's layers, KiCad's name with the working copy's
   (`layer_report()`), because KiCad's dialogs, the plan's messages and the manual name them either way. In the PDF
   they follow the mounting hole notes, in three lines, or two or one when three would come within `PDF_NOTE_EDGE` of

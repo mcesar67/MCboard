@@ -49,7 +49,8 @@ python3 generate_protoboard.py --cols 30 --rows 61 --fab jlcpcb
 ```
 
 This writes the KiCad project, a zip for the fab and an A4 PDF of both sides, like those in [`examples/`](examples/). Upload the zip and order a **2-layer
-board, 1 oz copper**.
+board, 1 oz copper**. To get a board of a given size, use `--width` and `--height` in mm, in place of or as well as
+`--cols` and `--rows` ([the manual](docs/MANUAL.md#14-size)).
 
 To plan a circuit, generate the board with `--working-copy`, which also writes `<name>_working.kicad_pcb`. In KiCad,
 update that file from your schematic, place the parts with their pins on the holes, save, and run:
