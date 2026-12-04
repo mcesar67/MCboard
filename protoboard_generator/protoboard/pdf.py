@@ -216,10 +216,11 @@ def note_width(text):
 
 
 def pdf_notes(board, room):
-    """The lines above the drawing: the mounting holes, then the working copy's layers, if any, with room mm
-    between the drawing and the page edge. The layers take three lines where there is room, else two, else one;
-    the mounting holes never give way, as before the layers were added."""
-    notes = board.mount_report()
+    """The lines above the drawing: the board's size, the mounting holes, then the working copy's layers, if any,
+    with room mm between the drawing and the page edge. The layers take three lines where there is room, else two,
+    else one; the size and the mounting holes never give way, as before the layers were added."""
+    width, height = board.board_size()
+    notes = [f"Board {width:.2f} x {height:.2f} mm"] + board.mount_report()
     layers = board.layer_report()
     if not layers:
         return notes

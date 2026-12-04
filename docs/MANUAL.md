@@ -144,7 +144,7 @@ contain anything you add later in KiCad.
 **The PDF.** The top side and the bottom side, the bottom seen from below, so its text reads normally and column 1 is
 on the right. The scale is the largest of 200 %, 141 % and 100 % at which they fit, and is written under the board;
 print at actual size. A board too large for one A4 page at 100 % gets a page per side, and one whose single side does
-not fit at 100 % gets no PDF, with a warning. The distances between mounting holes are written above the board. If
+not fit at 100 % gets no PDF, with a warning. The size of the board and the distances between mounting holes are written above it. If
 the PDF is open in a viewer that will not let it be replaced, as many do on Windows, it is written as `name-2.pdf`, up
 to `-9`, with a warning.
 
