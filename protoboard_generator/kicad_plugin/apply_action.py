@@ -83,6 +83,8 @@ def changes(board, placed, applied, keep_locked=False):
             if kind == ISLAND:
                 hole = islands[round(mm(fp.position)[0], 3), round(mm(fp.position)[1], 3)]
                 net = applied.nets[hole.col, hole.row]
+            elif kind == HOLE:  # its pad and tongues, which reach further from it than a chevron's pads
+                net = applied.net_at(*mm(fp.position))
             else:
                 net = applied.net_at(x, y)
             if pad.net.name != net:

@@ -58,6 +58,7 @@ Vocabulary:
   space    a row of the grid with nothing on it, s or 2s... in --pattern; row letters skip it
   chevron  a solder jumper between two neighbouring holes, open until soldered
   island   a small square top pad between 4 holes, for SMD feet, tied for good to one hole's pad
+  tongue   a top pad of --top smt that runs from a hole towards the next strip, for an SMD foot
   strip    also a line of mounting holes along one side of the board
   margin   the distance from the board edge to the centre of the first hole of the grid
   label    a column number or row letter on the silkscreen

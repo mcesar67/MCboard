@@ -39,6 +39,10 @@ DAM_MIN = 0.13             # the least --dam other than 0: JLCPCB's dam for blac
 LAND_MIN = 0.1             # the least exposed copper between a dam and the chevron's gap
 ISLAND_SIDE = 0.93         # the square top pads of --top smt; at 0.94 the mask web is exactly the 0.2
                            # minimum, and KiCad closes such a web on plotting, joining openings of two nets
+ISLAND_TAB_REACH = 0.70    # the island's tab: how far from the island's centre it reaches, towards its partner
+ISLAND_TAB_WIDTH = 0.60    # and how wide it is; together the most that keeps the mask web to the pads over 0.2
+TONGUE_WIDTH = 1.4         # the top pad of --top smt that runs from a hole towards the next strip, for a foot
+TONGUE_NECK = 1.08         # its width where it leaves the pad, narrower to keep the mask web to the chevrons
 ISLAND_TIE = 0.4           # the track, under the mask, from an island to its hole's pad
 ISLAND_TIE_INTO_PAD = 0.05 # how far the centre of that track ends inside the pad's outer edge
 SILK_TO_PAD = 0.15         # pad (mask opening) to silkscreen clearance

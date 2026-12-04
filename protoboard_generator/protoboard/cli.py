@@ -169,7 +169,8 @@ def main():
     ap.add_argument("--origin-y", type=float, default=50.0, help="Y position of the board corner on the sheet (50)")
     ap.add_argument("--top", choices=["plain", "smt"], default="plain",
                     help="top side: only the rings of the holes (plain), or also exposed chevrons between "
-                         "holes and small square pads on some rows, where SMT parts can be soldered (smt)")
+                         "columns, pads from the holes towards the next strip and small square pads on some "
+                         "rows, where SMT parts can be soldered (smt)")
     ap.add_argument("--silk", choices=["bars", "outline", "lines", "none"], default="bars",
                     help="top silkscreen showing the connections: a bar over each track and a line "
                          "between groups (bars), a capsule around each group and bus (outline, not "
@@ -283,7 +284,8 @@ def main():
     hole_rows = len(board.pattern.hole_rows)
     grid = f" on a {args.cols}x{args.rows} grid" if hole_rows != args.rows else ""
     print(f"{args.out}: {args.cols}x{hole_rows} holes ({n_holes}){grid}, {n_jumpers} chevrons, "
-          + (f"{board.n_top_chevrons} on top, {board.n_islands} islands, " if board.n_top_chevrons else "") +
+          + (f"{board.n_top_chevrons} on top, {board.n_tongues} tongues, {board.n_islands} islands, "
+             if args.top == "smt" else "") +
           f"{len(board.nets) - 1} nets, board {width:.2f} x {height:.2f} mm")
     fitted = [f"{name} {size:g} mm: {count} {what}" for name, size, count, what, option in
               (("width", args.width, args.cols, "columns", "cols"), ("height", args.height, args.rows, "rows", "rows"))

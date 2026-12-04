@@ -83,30 +83,52 @@ them open, and the buses only under the module.
 Exposed chevrons on F.Cu, the same size as the bottom ones:
 
 - Horizontal between columns on every row except the buses. Tips: right on even row indices, left on odd.
-- Vertical only between groups, over the bottom ones. Tips: up on columns numbered odd on the board, down on even ones.
 - None inside a group, where the holes are already joined and a part would be shorted, or along a bus.
 
 The tip points from the first hole to the second, and the first hole holds the footprint. Nets are those of the two
 holes, so DRC checks them as usual. Refs are `PBJT<n>`.
 
-Islands let a SOT-23 reach 3 separate strips, which the chevrons alone do badly (42 % of a foot on copper at best,
-0.08 from the next net):
+Where the bottom has a vertical chevron, between groups or between a group and a bus, the top has a tongue instead
+(`Board.tongue_geometry()`): a pad of one hole's strip that runs most of the way to the other hole, for an SMD foot.
+A top chevron there only doubled the bottom one, and a foot on half of it had 42 % on copper at best, 0.08 from the
+next net.
+
+- Two rectangular SMD pads of the hole's footprint, numbered as its pad, so the net is the hole's and DRC checks them
+  against the other strip. A neck of `TONGUE_NECK` 1.08 runs from inside the pad, clear of the drill, to 0.81 from the
+  hole; then the wide part, `TONGUE_WIDTH` 1.4, to 1.43, which is 1.11 from the other hole.
+- The neck is narrower so that its mask opening keeps 0.21 of web to the side chevrons' openings; the wide part starts
+  below them, and ends 0.21 of web before the other hole's opening. `tongue_errors()` checks both against
+  `SOLDER_MASK_MIN_WEB`, and that the wide part is at least 0.3 long.
+- Which hole holds it (`tongue_row()`): next to a bus, the group's, pointing at the bus; between two
+  groups, the upper one, unless only the lower group has its islands next to that edge, since that is where the third
+  foot of a SOT-23 on the islands goes. A space or the edge of the board has no tongue, as it has no chevron.
+- The tongue's mask opening joins its hole's, which is why it counts as one opening on F.Mask.
+
+Islands let a SOT-23 reach 3 separate strips:
 
 - A 0.93 square pad in the cell between 4 holes, inside a group, so the silkscreen stays as it is. There is no separate
   option. Refs are `PBIS<n>`, footprint `Island`.
 - One row of cells per group of 2 rows or more. A second row would add places, not parts: the group joins each column,
   so a second part there would share the first one's strips.
-- The third foot needs a vertical chevron, which is only at a group's edge, so the cell is the group's first or last:
+- The third foot needs a tongue, which is only at a group's edge, so the cell is the group's first or last:
   next to the bus when the group touches only one bus, otherwise the first. An edge with no chevron, beside a space or
   at an edge of the board, is no use, so the cell moves to the other edge, and a group with neither has none. A centre
   cell would leave the third foot short (56 %, as E-F with the pin up). This gives rows 1 and 4 for 2+3 and 3+2.
 - Each is tied for good to one hole's pad by a 0.4 track on F.Cu, under the mask, on the diagonal: left on even column
   indices, right on odd; down on odd row indices, up on even. A solder bridge instead would be too delicate. Up or down
   makes no electrical difference, as both holes are one strip.
+- A tab, a second pad of the footprint, reaches `ISLAND_TAB_REACH` 0.70 from the island's centre towards its partner,
+  `ISLAND_TAB_WIDTH` 0.60 wide: right on even column indices, left on odd. It is the most that keeps 0.2 of mask web to
+  the pads (0.21), and it puts the side feet of a SOT-23 wholly on copper.
 - The cell at `c = cols - 2` is left out when `c` is even, as it has no partner for a part.
-- Computed with typical sizes (foot 0.42 x 0.5, feet at +-0.95 and +-1.1), not datasheets: 82 % of the worst foot on
-  copper, 0.22 from the next net, and x +-0.15, y +-0.05 to 0.09 keeps 0.15. SOT-23-6 was given up: its only position
-  with 6 separate nets had about 0.02 of tolerance.
+- Computed on the board's own drawing with typical sizes (foot 0.42 x 0.5, feet at +-0.95 and +-1.1), not datasheets:
+  with the third foot on a tongue, B-C up, B-C down and E-F down each put 100 % of every foot on copper, 0.34 from
+  the next net, with x -0.22 to +0.54 and y about +-0.2 keeping 0.15. E-F up has no tongue under the third foot: 63 %.
+  SOT-23-6 was given up: its only position with 6 separate nets had about 0.02 of tolerance.
+- 2-terminal parts, searched at every position of a period and every 5 degrees, no foot more than 5 % over a drill,
+  0.15 from the next net: 0603 91 % along a column from a tongue to the pad it points to; 0805 83 % across two
+  neighbouring tongues; 1206 86 % along a column centred on a bus hole, from tongue to tongue. A SOT-23 turned 65
+  degrees reaches 96 %, but the three placements above are simpler to line up.
 - The mask web beside a chevron is 0.205. At 0.94, with a web of exactly 0.2 and `solder_mask_min_width` 0.2, KiCad's
   plot closed it and joined the openings of an island and a chevron, while the zip and DRC showed nothing.
   `island_errors()` still requires more than 0.2 (`SOLDER_MASK_MIN_WEB`) there, although the board's
@@ -161,6 +183,8 @@ narrower than drawn. The default dam meets all of these at 1 oz.
 | Chevron width / teeth / angle | 1.0 / 3 / 120 | Zigzag gap 0.10 deep, centred between the two pads. See [Chevron](#chevron) |
 | Mask cut / dam / neck | 0.65 / 0.15 / 0.5 | Land 0.34 at the tips to 0.43 in the valleys |
 | Island / tie | 0.93 / 0.4 | Web 0.205 to the chevrons, 0.218 to the pads |
+| Island tab | 0.70 from the centre, 0.60 wide | Web 0.21 to the pads |
+| Tongue | Neck 1.08 to 0.81, then 1.4 wide to 1.43 from the hole | Web 0.21 to the side chevrons and the other pad |
 | Mask expansion | 0.05 | |
 | Mask minimum web | 0.1 (dams), 0.2 (islands) | `solder_mask_min_width` 0.1: JLCPCB and PCBWay, green, 1 oz |
 | Silkscreen line / to pad | 0.15 / 0.15 | Clearance measured from the mask opening |
@@ -173,10 +197,10 @@ narrower than drawn. The default dam meets all of these at 1 oz.
 ## Layers
 
 - All tracks and buses are on B.Cu, apart from the ties of the islands. Mask covers everything except the pads, the
-  chevrons and the islands, on both sides; the opening includes the chevron gap, so it can be bridged. There is always
+  chevrons, the tongues and the islands; the opening includes the chevron gap, so it can be bridged. There is always
   mask between columns.
-- F.Cu has only the annular rings of the plated holes, plus the chevrons and islands of `--top smt`. The board is
-  2-layer because plated holes need a ring on both sides. Copper 1 oz.
+- F.Cu has only the annular rings of the plated holes, plus the chevrons, tongues and islands of `--top smt`. The
+  board is 2-layer because plated holes need a ring on both sides. Copper 1 oz.
 
 ## Mounting holes
 
@@ -256,7 +280,7 @@ The generator writes these itself, without KiCad, from a copy of the geometry ke
 
 - `bars`: a bar over each track between joined holes, and a 0.15 line halfway between rows at each group boundary,
   from 1.15 before the first column to 1.15 after the last, which needs no extra margin. With `--top smt` it breaks at
-  each vertical chevron, ending 0.70 from the column centre.
+  each tongue, ending 0.975 from the column centre.
 - `outline` would cross the chevrons of `--top smt`, so the two are refused together.
 - The bars are filled polygons: `gr_poly` on the board and regions in the Gerbers and PDF. Each curved end is straight
   pieces tangent to the clearance circle, so no piece cuts into it.
@@ -469,8 +493,13 @@ on `MCboard.Wires<n>` a wire, on `MCboard.Chevrons` a closed chevron.
 - **`--silk outline` as default:** it does not fit with `--top smt`. Square, filleted or concentric corners, and bars
   without the lines, were rejected too.
 - **A full top plane clear of the pads:** it fits but is of little use.
-- **Islands at the centre cell of a group:** the third foot of a SOT-23 needs a vertical chevron, which is only at a
-  group's edge.
+- **Islands at the centre cell of a group:** the third foot of a SOT-23 needs a tongue, which is only at a group's
+  edge.
+- **Vertical chevrons on top, over the bottom ones:** they gave nothing the bottom ones do not, and left a foot on half a
+  chevron, 0.08 from the next net.
+- **Two lands between two holes**, one from each, where the top vertical chevron was: the best for an 0603 (98 % of
+  each foot on copper), but under 70 % for an 0805 or a 1206.
+- **A tab on the island and the top vertical chevrons kept:** a SOT-23 reaches 75 % at best.
 - **More than one island row per group:** more places, not more parts, since the strips are shared.
 - **Chevrons between two bus rows:** a closed one would short two supplies.
 - **One mask opening from pad to pad over a chevron:** the solder runs into the holes. It is still `--dam 0`.
@@ -506,8 +535,8 @@ kicad-cli pcb drc --severity-all -o /tmp/check/drc.rpt /tmp/check/proto.kicad_pc
   `.kicad_pcb`: same geometry, shifted by the origin (KiCad: x + 50, y - 50 - board height, by default). Also export and
   look at B.Cu, B.Mask and F.SilkS.
 - KiCad's own mask Gerber is regions merged with `solder_mask_min_width`, so compare openings by region. Every hole,
-  chevron, island and mounting hole has its own: a 6x13 with `--top smt` has 184 on F.Mask (78 holes, 86 chevrons, 16
-  islands, 4 mounting holes) and 118 on B.Mask; fewer means a web was closed. The narrowest web, a dam, is 0.14 in
+  chevron, island and mounting hole has its own, and a tongue shares its hole's: a 6x13 with `--top smt` has 148 on
+  F.Mask (78 holes, 50 chevrons, 16 islands, 4 mounting holes) and 118 on B.Mask; fewer means a web was closed. The narrowest web, a dam, is 0.14 in
   KiCad's plot and 0.15 in the zip; `tests/ChevronDamTest_2/check_webs.py` (git-ignored) measures it per column.
 - To confirm that the fab rules are loaded, `--cols 4 --rows 7 --pad 1.3 --chev-width 0.6 --mask-cut 0.6` must give
   annular width violations on its 28 pads (0.15 ring against a 0.18 minimum).

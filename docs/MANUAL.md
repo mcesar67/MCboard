@@ -55,6 +55,7 @@ These words are used in both parts.
 | **Space** | A row of the grid with nothing on it, which nothing crosses. |
 | **Chevron** | A solder jumper between two neighbouring holes of different strips or of a strip and a bus. It is open until you bridge it with solder. |
 | **Island** | With `--top smt`, a small square pad between four holes, tied for good to one of them, for the feet of SMD parts. |
+| **Tongue** | With `--top smt`, a pad on the top side that runs from a hole most of the way to the next strip, in place of the chevron there, for the foot of an SMD part. |
 
 The default board repeats every 6 rows:
 
@@ -244,28 +245,41 @@ counted from 1. `C4_R2` is the strip of column 4 that starts on row B.
 
 `--top smt` makes room for SMD parts on the top side:
 
-- **Exposed chevrons**, the same size as those on the bottom: horizontal ones between columns on every row except the
-  buses, and vertical ones between groups, over those on the bottom. There are none inside a group, where the holes are
-  already joined, nor along a bus.
-- **Islands**: a small square pad in the cell between four holes, tied for good to one hole's pad by a track under the
-  mask, so that a SOT-23 can reach three separate strips. There is one row of cells per group of 2 rows or more, at the
-  group's edge that has a vertical chevron. On the default pattern they are the cells B-C and E-F of each period.
+- **Exposed chevrons**, the same size as those on the bottom, horizontal ones between columns on every row except the
+  buses. There are none inside a group, where the holes are already joined, nor along a bus.
+- **Tongues**: where the bottom side has a chevron between two strips of a column, the top side has instead a pad that
+  runs from one of the two holes most of the way to the other, part of that hole's strip. A foot of an SMD part sits
+  on it. Next to a bus it comes from the group's hole; between two groups, from the upper one, except where only the
+  lower group has islands next to it. To join the two strips, close the chevron underneath.
+- **Islands**: a small square pad in the cell between four holes, with a short tab towards the next column, tied for
+  good to one hole's pad by a track under the mask, so that a SOT-23 can reach three separate strips. There is one row
+  of cells per group of 2 rows or more, at the group's edge that has a tongue. On the default pattern they are the cells
+  B-C and E-F of each period.
 
 ![Top side of a 14x13 board with --top smt](board_smt_top.png)
 
 *The top side of the same 14x13 board with `--top smt`.*
 
 To fit a SOT-23 on the default pattern, centre it on an even-numbered column, with two feet on the islands at its sides
-and the third on half of a vertical chevron. The centre of the part, measured down from row A of the same period:
+and the third on a tongue. The centre of the part, measured down from row A of the same period:
 
 | Island cell | Third pin | Offset from row A |
 |---|---|---|
-| B-C | up | 2.84 mm |
-| B-C | down | 4.79 mm |
-| E-F | down, towards the bus | 12.41 mm |
+| B-C | up | 2.67 mm |
+| B-C | down | 4.87 mm |
+| E-F | down, towards the bus | 12.49 mm |
 
-E-F with the third pin up leaves little copper under that foot; avoid it. One SOT-23 fits per two columns on each island
-row. The fits are worked out from typical package sizes: check them against your part's datasheet.
+Each of these puts every foot wholly on copper, with about 0.2 mm to spare each way. E-F with the third pin up has no
+tongue under that foot; avoid it. One SOT-23 fits per two columns on each island row.
+
+2-terminal parts fit best like this:
+
+- **0603**: along a column, with one end on a tongue and the other on the pad of the hole that tongue points to.
+- **0805**: across two neighbouring tongues of the same row, midway between the columns.
+- **1206**: along a column, centred on a bus hole, with its ends on the tongues above and below it, so it joins the
+  two groups on each side of the bus.
+
+The fits are worked out from typical package sizes: check them against your part's datasheet.
 
 With `--top smt`, excess solder can close a chevron hidden under a part. A chevron closed under a part is also
 hidden once the part is soldered, so close and check them before fitting it.
@@ -278,7 +292,7 @@ hidden once the part is soldered, so close and check them before fitting it.
 
 | Value | Drawing |
 |---|---|
-| `bars` | The default. A bar over each track, and a thin line between groups. With `--top smt` the lines break at the vertical chevrons. |
+| `bars` | The default. A bar over each track, and a thin line between groups. With `--top smt` the lines break at the tongues. |
 | `lines` | Short lines between joined holes. |
 | `outline` | A capsule around each group and bus. Not with `--top smt`. |
 | `none` | Nothing. The labels and the name stay. |
@@ -577,7 +591,7 @@ move each part so that its pins sit on the holes; with the grid origin on A1 the
   a bus gives the whole bus to one net.
 
 A pin counts as in a hole when it is within 0.25 mm of its centre; beyond 0.05 mm you get a warning. An SMD pad on an
-island takes the strip of that island; any other SMD pad is taken to connect to the nearest hole within 1.5 mm. A part
+island or a tongue takes the strip of that island or tongue; any other SMD pad is taken to connect to the nearest hole within 1.5 mm. A part
 with no pin on the grid is listed as not on the board, and left out of the plan.
 
 ## 2.5 Run the plan

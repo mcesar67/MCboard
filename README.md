@@ -6,7 +6,7 @@ solder jumpers to close and which wires to add.
 
 | Top | Bottom | Top with `--top smt` |
 |---|---|---|
-| ![Top side](docs/board_top.png) | ![Bottom side](docs/board_bottom.png) | ![Top side with SMT chevrons and islands](docs/board_smt_top.png) |
+| ![Top side](docs/board_top.png) | ![Bottom side](docs/board_bottom.png) | ![Top side with SMT chevrons, tongues and islands](docs/board_smt_top.png) |
 
 *A 14x13 board, rendered by KiCad.*
 
@@ -36,7 +36,7 @@ every 6 rows:
 
 Close a 2-3 chevron and the two groups become a strip of 5, as on a breadboard; close the others to reach a bus. All
 tracks are on the bottom side, under solder mask. `--pattern` sets other arrangements, such as `b+5`, `b+3+2+2b+5` or
-`classic`, a breadboard with two rails; `--top smt` adds chevrons and islands on the top side for SMD parts. See
+`classic`, a breadboard with two rails; `--top smt` adds pads on the top side for SMD parts. See
 [the manual](docs/MANUAL.md#15-row-pattern).
 
 ## Quick start

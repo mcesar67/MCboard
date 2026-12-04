@@ -16,7 +16,8 @@ import re
 import sys
 import uuid
 
-from .constants import (FORMAT_VERSIONS, GERBER_LAYERS, ISLAND_SIDE, ISLAND_TIE, ISLAND_TIE_INTO_PAD,
+from .constants import (FORMAT_VERSIONS, GERBER_LAYERS, ISLAND_SIDE, ISLAND_TAB_REACH, ISLAND_TAB_WIDTH,
+                        ISLAND_TIE, ISLAND_TIE_INTO_PAD, TONGUE_NECK, TONGUE_WIDTH,
                         LABEL_CHAR_WIDTH, LABEL_GAP, LABEL_THICKNESS, LABEL_TO_EDGE,
                         MOUNT_TO_EDGE, MOUNT_TO_LABEL, NAME_GAP, NAME_GAP_TOP, NAME_TO_EDGE, SILK_BAR_SLACK,
                         CHEVRON_LAYER_NAME, DAM_MIN, LAND_MIN, SILK_BAR_STEPS, SILK_TO_PAD, SOLDER_MASK_MIN_WEB,
@@ -66,6 +67,7 @@ class Board:
         self.text_placement = None
         self.n_top_chevrons = 0
         self.n_islands = 0
+        self.n_tongues = 0
         self.mount_info = None  # (number of holes, strips) once drawn, if the board has them
 
     # ---------- setup and addressing ----------
@@ -192,7 +194,6 @@ class Board:
         vertical += [(0, 1)] if pattern.has_chevron(row) else []
         found = {"B": list(vertical), "F": []}
         if a.top == "smt":
-            found["F"] = list(vertical)
             if not pattern.is_bus(row) and not pattern.is_space(row):
                 found["F"] += [(-1, 0)] if col > 0 else []
                 found["F"] += [(1, 0)] if col < a.cols - 1 else []
@@ -211,6 +212,95 @@ class Board:
         return [(min(hi_x, max(lo_x, r * math.cos(2 * math.pi * i / steps))),
                  min(hi_y, max(lo_y, r * math.sin(2 * math.pi * i / steps)))) for i in range(steps)]
 
+    # A tongue replaces, on top, the chevron between two strips: a pad on F.Cu that runs from one hole most of the way
+    # to the other, where an SMD foot can sit. Drawn pointing down from its hole, with the board's pitch, it is
+    #
+    #           .---.          the hole's pad, exposed all round
+    #        +--+   +--+       y_top: the neck starts inside the pad, clear of the drill
+    #        |  neck   |       TONGUE_NECK wide, so that its mask opening stays clear of the side chevrons'
+    #     +--+         +--+    start: the wide part, kept SOLDER_MASK_MIN_WEB of mask below the side chevrons
+    #     |               |
+    #     |     wide      |    TONGUE_WIDTH
+    #     |               |
+    #     +---------------+    end: SOLDER_MASK_MIN_WEB of mask before the other hole's pad opening
+    #
+    #           .---.          the other hole
+    #
+    # Both parts are rectangular pads of the hole's footprint, numbered as its own, with the board's mask margin.
+
+    def tongue_geometry(self):
+        """{y_top, start, end, neck, width}: where a tongue's parts begin and end, measured down from its hole."""
+        a = self.args
+        m = a.mask_margin
+        side_chevron = a.chev_width / 2 + m       # half height of a side chevron's mask opening
+        start = round(side_chevron + SOLDER_MASK_MIN_WEB + m + 0.01, 3)
+        end = round(a.pitch - (a.pad / 2 + 2 * m + SOLDER_MASK_MIN_WEB + 0.01), 3)
+        return dict(y_top=a.drill / 2 + 0.05, start=start, end=end, neck=TONGUE_NECK, width=TONGUE_WIDTH)
+
+    def tongue_errors(self):
+        """What the options break around a tongue."""
+        a = self.args
+        at = self.tongue_geometry()
+        r = a.pad / 2
+        errors = []
+        if at["end"] - at["start"] < 0.3:
+            errors.append("no room for the tongues of --top smt between the holes; make the pads or chevrons smaller")
+        if at["y_top"] >= r or at["neck"] / 2 > math.sqrt(r * r - at["y_top"] ** 2):
+            errors.append("the tongues of --top smt do not start on the pad; make the pad larger")
+        # The neck's mask opening and that of the chevron beside it, which with a dam starts at mask_cut + dam
+        if a.dam and a.mask_cut + a.dam - (at["neck"] / 2 + a.mask_margin) < SOLDER_MASK_MIN_WEB + 1e-9:
+            errors.append("no room for the tongues of --top smt beside the side chevrons; make --dam or --mask-cut "
+                          "larger")
+        if a.pitch - at["width"] - 2 * a.mask_margin < SOLDER_MASK_MIN_WEB:
+            errors.append("the tongues of --top smt are too wide for the pitch")
+        return errors
+
+    def tongue_row(self, r):
+        """Of the two rows r and r + 1 on each side of a chevron, the one whose holes hold the tongues: the group's
+        when the other is a bus, and between two groups the upper one, unless only the lower one has its islands
+        next to it, since the tongue is where a SOT-23 on the islands puts its third foot."""
+        pattern = self.pattern
+        if pattern.is_bus(r):
+            return r + 1
+        if pattern.is_bus(r + 1):
+            return r
+        cells = self.island_cells()
+        return r + 1 if r + 1 in cells and r - 1 not in cells else r
+
+    def island_cells(self):
+        """The rows of the cells with islands, worked out once."""
+        if not hasattr(self, "_island_cells"):
+            self._island_cells = set(self.pattern.island_rows()) if self.args.top == "smt" else set()
+        return self._island_cells
+
+    def tongue_directions(self, row):
+        """The tongues the holes of this row hold: 1 for one pointing down, -1 for one up."""
+        if self.args.top != "smt":
+            return []
+        pattern = self.pattern
+        found = [1] if pattern.has_chevron(row) and self.tongue_row(row) == row else []
+        if row > 0 and pattern.has_chevron(row - 1) and self.tongue_row(row - 1) == row:
+            found.append(-1)
+        return found
+
+    def tongue(self, col, row, direction, net):
+        """Draw the tongue of a hole, and return the text of its pads for the hole's footprint."""
+        a = self.args
+        at = self.tongue_geometry()
+        m = a.mask_margin
+        x0, y0 = self.x(col), self.y(row)
+        text = ""
+        for (ya, yb), width in (((at["y_top"], at["start"]), at["neck"]), ((at["start"], at["end"]), at["width"])):
+            lo, hi = sorted((direction * ya, direction * yb))
+            for layer, grow in (("F.Cu", 0), ("F.Mask", m)):
+                self.art[layer].append(("region", [(x0 - width / 2 - grow, y0 + lo - grow),
+                                                   (x0 + width / 2 + grow, y0 + lo - grow),
+                                                   (x0 + width / 2 + grow, y0 + hi + grow),
+                                                   (x0 - width / 2 - grow, y0 + hi + grow)]))
+            text += (f'    (pad "1" smd rect (at 0 {fmt((lo + hi) / 2)}) (size {fmt(width)} {fmt(hi - lo)})'
+                     f' (layers "F.Cu" "F.Mask") {net} (uuid "{new_uuid()}"))\n')
+        return text
+
     def hole(self, col, row, ref):
         """Draw one plated hole, with its pad and mask opening on both sides. With a dam, the opening is cut flat
         on the side of each chevron, so that the mask between it and the chevron's opening holds the solder back."""
@@ -221,6 +311,7 @@ class Board:
         self.art["F.Cu"].append(("flash", *centre, a.pad))
         self.art["B.Cu"].append(("flash", *centre, a.pad))
         directions = self.chevron_directions(col, row) if a.dam else {"B": [], "F": []}
+        tongue = "".join(self.tongue(col, row, d, net) for d in self.tongue_directions(row))
         opening = a.pad + 2 * a.mask_margin
         mask, extra = "", ""
         if any(directions.values()):
@@ -253,6 +344,7 @@ class Board:
             f"{extra}"
             f'    (pad "1" thru_hole circle (at 0 0) (size {fmt(a.pad)} {fmt(a.pad)}) (drill {fmt(a.drill)})'
             f' (layers "*.Cu" "*.Mask") {net}{mask} (uuid "{new_uuid()}"))\n'
+            f"{tongue}"
             f"  )"
         )
 
@@ -429,12 +521,11 @@ class Board:
         )
 
     def top_chevrons(self):
-        """The chevrons of --top smt, on F.Cu: between columns on every row except the buses and spaces, and
-        over the bottom ones between strips. Inside a group or along a bus the holes are already
-        joined, so a chevron there would short a part. Returns how many there are.
+        """The chevrons of --top smt, on F.Cu: between columns on every row except the buses and spaces. Along a
+        bus the holes are already joined, so a chevron there would short a part. Between strips the bottom
+        chevrons do the job, and the top has tongues instead. Returns how many there are.
 
-        Tips alternate: to the right on even rows and to the left on odd ones, up on the columns
-        numbered odd on the board and down on the even ones."""
+        Tips alternate: to the right on even rows and to the left on odd ones."""
         a = self.args
         count = 0
         for r in range(a.rows):
@@ -443,21 +534,22 @@ class Board:
                     count += 1
                     start, end = (c, c + 1) if r % 2 == 0 else (c + 1, c)
                     self.chevron(start, r, end, r, "F", f"PBJT{count}")
-        for c in range(a.cols):
-            for r in range(a.rows - 1):
-                if self.pattern.has_chevron(r):
-                    count += 1
-                    start, end = (r, r + 1) if c % 2 else (r + 1, r)
-                    self.chevron(c, start, c, end, "F", f"PBJT{count}")
         return count
 
     def island_errors(self):
-        """What the options break around an island: the mask between its opening and the openings of its
-        neighbours, and the silkscreen bar beside it."""
+        """What the options break around an island and a tongue: the mask between its opening and the openings of
+        its neighbours, and the silkscreen beside it."""
         a = self.args
         half = ISLAND_SIDE / 2 + a.mask_margin
         corner = a.pitch / 2 - half
-        errors = []
+        errors = self.tongue_errors()
+        tab_x, tab_y = ISLAND_TAB_REACH + a.mask_margin, ISLAND_TAB_WIDTH / 2 + a.mask_margin
+        if (math.hypot(a.pitch / 2 - tab_x, a.pitch / 2 - tab_y) - a.pad / 2 - a.mask_margin
+                < SOLDER_MASK_MIN_WEB + 1e-9):
+            errors.append("no room for the tabs of the islands of --top smt beside the pads; make the pads smaller")
+        if a.silk == "bars" and a.pitch / 2 - tab_x - a.track / 2 < SILK_TO_PAD - 1e-9:
+            errors.append("the silkscreen bars come too close to the tabs of the islands of --top smt; make the "
+                          "track narrower")
         # Strictly more than the minimum here: KiCad's plot closes a web of exactly the minimum.
         if a.pitch / 2 - half - a.chev_width / 2 - a.mask_margin < SOLDER_MASK_MIN_WEB + 1e-9:
             errors.append("no room for the islands of --top smt beside the chevrons; "
@@ -471,8 +563,10 @@ class Board:
     def island(self, col, row, ref):
         """A square top pad in the cell right and below of a hole, for a foot of an SMT part, permanently tied
         to one of its corner holes by a track under the mask. The track is what joins it, as for any other pad.
+        A tab, a second pad of the footprint, reaches from its middle towards its partner, under a SOT-23's foot.
 
-        The tie goes left on even columns and right on odd ones, down on odd rows and up on even ones."""
+        The tie goes left on even columns and right on odd ones, down on odd rows and up on even ones. The tab
+        goes the other way: right on even columns and left on odd ones."""
         a = self.args
         tied = (col + col % 2, row + row % 2)
         net, tie_net = self.net_text(*tied), self.net_text(*tied, track=True)
@@ -486,9 +580,15 @@ class Board:
             """Return the corners of a square around the island's centre."""
             return [(x - half, y - half), (x + half, y - half), (x + half, y + half), (x - half, y + half)]
 
+        tab_side = 1 if col % 2 == 0 else -1
+        tab_x = tab_side * ISLAND_TAB_REACH / 2
         self.art["F.Cu"].append(("region", square(ISLAND_SIDE / 2)))
         self.art["F.Cu"].append(("line", x, y, *end, ISLAND_TIE))
         self.art["F.Mask"].append(("region", square(ISLAND_SIDE / 2 + a.mask_margin)))
+        for layer, grow in (("F.Cu", 0), ("F.Mask", a.mask_margin)):
+            u, v = ISLAND_TAB_REACH / 2 + grow, ISLAND_TAB_WIDTH / 2 + grow
+            self.art[layer].append(("region", [(x + tab_x - u, y - v), (x + tab_x + u, y - v),
+                                               (x + tab_x + u, y + v), (x + tab_x - u, y + v)]))
         self.items.append(
             f'  (footprint "Island" (layer "F.Cu") (uuid "{new_uuid()}")\n'
             f"    (at {fmt(x)} {fmt(y)})\n"
@@ -498,6 +598,8 @@ class Board:
             f'    (property "Value" "island" (at 0 0 0) (layer "F.Fab") (hide yes)\n'
             f"      (effects (font (size 0.4 0.4) (thickness 0.06))) (uuid \"{new_uuid()}\"))\n"
             f'    (pad "1" smd rect (at 0 0) (size {fmt(ISLAND_SIDE)} {fmt(ISLAND_SIDE)})'
+            f' (layers "F.Cu" "F.Mask") {net} (uuid "{new_uuid()}"))\n'
+            f'    (pad "1" smd rect (at {fmt(tab_x)} 0) (size {fmt(ISLAND_TAB_REACH)} {fmt(ISLAND_TAB_WIDTH)})'
             f' (layers "F.Cu" "F.Mask") {net} (uuid "{new_uuid()}"))\n'
             f"  )"
         )
@@ -509,7 +611,7 @@ class Board:
     def islands(self):
         """The islands of --top smt, inside the groups only, so that the silkscreen lines stay whole. A SOT-23
         goes on an even-numbered column, with two feet on the islands at its sides and the third on a
-        chevron, so it has three separate strips. The rows are those of RowPattern.island_rows(), one per group.
+        tongue, so it has three separate strips. The rows are those of RowPattern.island_rows(), one per group.
         A cell that could not be half of such a pair has none. Returns how many there are."""
         a = self.args
         count = 0
@@ -612,14 +714,14 @@ class Board:
 
     def silk_boundary(self, y, crossed):
         """The 'bars' style's line between two rows of different strips. It only breaks where the
-        vertical chevrons of --top smt cross it, if `crossed`, and reaches as far as the labels allow."""
+        tongues of --top smt cross it, if `crossed`, and reaches as far as the labels allow."""
         a = self.args
         reach = self.silk_clear_radius()
         first, last = self.x(0), self.x(a.cols - 1)
         if a.top != "smt" or not crossed:
             self.silk_line(first - reach, y, last + reach, y)
             return
-        stop = a.chev_width / 2 + a.mask_margin + SILK_TO_PAD + a.silk_width / 2
+        stop = TONGUE_WIDTH / 2 + a.mask_margin + SILK_TO_PAD + a.silk_width / 2
         if reach > stop:
             self.silk_line(first - reach, y, first - stop, y)
             self.silk_line(last + stop, y, last + reach, y)
@@ -1039,6 +1141,7 @@ class Board:
                     self.chevron(c, r, c, r + 1, "B", f"PBJP{n_jumpers}")
         self.n_top_chevrons = self.top_chevrons() if a.top == "smt" else 0
         self.n_islands = self.islands() if a.top == "smt" else 0
+        self.n_tongues = sum(len(self.tongue_directions(r)) for r in self.pattern.hole_rows) * cols
         self.silkscreen()
         self.labels()
         self.mount_info = None if a.no_mount_holes else self.mounting_holes()

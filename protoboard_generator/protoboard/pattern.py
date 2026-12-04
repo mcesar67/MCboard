@@ -146,9 +146,9 @@ class RowPattern:
         of 2 rows or more. More than one would add places, not parts, since a group joins each column into one
         strip: a second part there would share the first one's strips.
 
-        A SOT-23 there has its third foot on a vertical chevron, and those are only at the edges of a group, so
+        A SOT-23 there has its third foot on a tongue, and those are only at the edges of a group, so
         the cell is the group's first or last. It is the one next to the bus when the group touches only one bus,
-        and otherwise the first. An edge with no chevron, beside a space or an edge of the board, is no use, so
+        and otherwise the first. An edge with no tongue, beside a space or an edge of the board, is no use, so
         the cell moves to the other edge, and a group with neither has none. For b+2+3 and b+3+2 this gives rows
         1 and 4 of each period."""
         found = []

@@ -42,12 +42,12 @@ PLAN_DETOUR_STEP = 10  # a place visited by detour() is worth this many steps, a
 # ---------- from pins to strips ----------
 
 def hole_of_pin(board, pin):
-    """(Hole, distance) that gives a pin its strip: for an SMD pad on an island, the hole the island is tied to,
-    which is not always the nearest one."""
+    """(Hole, distance) that gives a pin its strip: for an SMD pad on an island or a tongue, the hole the island is
+    tied to or the tongue runs from, which is not always the nearest one."""
     if pin.smd:
-        for island in board.islands:
-            if island.covers(pin.x, pin.y):
-                return island.hole, 0.0
+        for top_pad in board.islands + board.tongues:
+            if top_pad.covers(pin.x, pin.y):
+                return top_pad.hole, 0.0
     return nearest_hole(board, pin.x, pin.y)
 
 
@@ -93,7 +93,7 @@ def assign_pins(board, plan):
             names = ", ".join(p.name for p in pins)
             plan.errors.append(f"Hole {board.holes[col, row].name} has {len(pins)} pins: {names}.")
     if smd_seen:
-        plan.warnings.append("SMD pads were taken to connect to their island, or else their nearest hole. "
+        plan.warnings.append("SMD pads were taken to connect to the island or tongue under them, or else their nearest hole. "
                              "Check them by eye.")
     return set(occupied)
 

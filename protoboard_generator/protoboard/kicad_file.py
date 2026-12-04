@@ -5,9 +5,10 @@ Works on the file text, so it does not depend on the installed KiCad, and it rea
 generator writes (KiCad 9), those it wrote before (KiCad 7) and those KiCad 9 and 10 save. These tell it what is what:
 
   footprint "Hole"            a hole of the grid; its pad's net is the strip or bus it belongs to, unless a plan has
-                              been applied, which gives it the schematic's net and puts the strip's in the Value
+                              been applied, which gives it the schematic's net and puts the strip's in the Value;
+                              with --top smt, its other pads are its tongues, top pads for an SMD foot
   footprint "ChevronJumper"   a chevron; its two pads have the nets of the holes it joins
-  footprint "Island"          a square top pad; its pad's net is that of the strip it is tied to
+  footprint "Island"          a square top pad and its tab; their net is that of the strip it is tied to
   footprint "MountingHole"    an unplated hole
   anything else               a part placed by the user, whose pads are its pins
 
@@ -159,10 +160,28 @@ class Island:
     y: float
     half: float  # half its side
     hole: Hole   # one of the holes of the strip it is tied to
+    tabs: tuple = ()  # its other pads, each (x0, y0, x1, y1)
 
     def covers(self, x, y):
-        """Say whether a point is on the square."""
-        return abs(x - self.x) <= self.half and abs(y - self.y) <= self.half
+        """Say whether a point is on the square or a tab."""
+        return (abs(x - self.x) <= self.half and abs(y - self.y) <= self.half
+                or any(on_rect(rect, x, y) for rect in self.tabs))
+
+
+@dataclass(frozen=True)
+class Tongue:
+    """A top pad of --top smt that runs from a hole's pad, as part of it, towards the next strip."""
+    rect: tuple  # (x0, y0, x1, y1)
+    hole: Hole
+
+    def covers(self, x, y):
+        """Say whether a point is on it."""
+        return on_rect(self.rect, x, y)
+
+
+def on_rect(rect, x, y):
+    """Say whether a point is on a rectangle (x0, y0, x1, y1)."""
+    return rect[0] <= x <= rect[2] and rect[1] <= y <= rect[3]
 
 
 @dataclass(frozen=True)
@@ -213,6 +232,7 @@ class PlacedBoard:
     layers: dict = field(default_factory=dict)  # {"In1.Cu": "MCboard.Wires1", ...}: the MCboard inner layers
     renamed: dict = field(default_factory=dict)  # {"In2.Cu": "MCboard.Wires2"}: those with another name on the board
     foreign: list = field(default_factory=list)  # [("In1.Cu", "GND")]: inner layers that are not a working copy's
+    tongues: list = field(default_factory=list)  # Tongue
 
     @property
     def cols(self):
@@ -238,6 +258,23 @@ def footprint_place(fp):
     """Return a footprint's x, y and rotation in degrees."""
     at = kid(fp, "at")
     return float(at[1]), float(at[2]), float(at[3]) if len(at) > 3 else 0.0
+
+
+def pad_rect(fx, fy, angle, pad):
+    """The box (x0, y0, x1, y1) on the sheet of a rectangular pad, turned by a multiple of 90 degrees."""
+    at = kid(pad, "at")
+    x, y = on_sheet(fx, fy, angle, float(at[1]), float(at[2]))
+    size = kid(pad, "size")
+    w, h = float(size[1]) / 2, float(size[2]) / 2
+    if round(float(at[3]) if len(at) > 3 else 0.0) % 180:
+        w, h = h, w
+    return (x - w, y - h, x + w, y + h)
+
+
+def rect_region(rect):
+    """The drawing of a box (x0, y0, x1, y1)."""
+    x0, y0, x1, y1 = rect
+    return ("region", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
 
 
 def drill_of(pad):
@@ -492,6 +529,12 @@ def read_board(path, locked=False):
         art["B.Cu"].append(("flash", x, y, size_of_pad))
 
     by_place = {(round(h.x, 3), round(h.y, 3)): h for h in holes.values()}
+    tongues = []
+    for fp, (x, y, *_) in zip(footprints[HOLE], hole_pads):
+        for pad in kids(fp, "pad")[1:]:
+            tongue = Tongue(pad_rect(*footprint_place(fp), pad), by_place[round(x, 3), round(y, 3)])
+            art["F.Cu"].append(rect_region(tongue.rect))
+            tongues.append(tongue)
     chevrons = [read_chevron(fp, by_place, art) for fp in footprints[CHEVRON]]
     ties = [(point(kid(n, "start")), point(kid(n, "end"))) for n in kids(tree, "segment") if layer_of(n) == "F.Cu"]
     islands = [read_island(fp, holes, ties, art) for fp in footprints[ISLAND]]
@@ -503,7 +546,7 @@ def read_board(path, locked=False):
     layers, renamed, foreign = mcboard_layers(tree)
     return PlacedBoard(str(path), holes, chevrons, [p for p in parts if p.pins], art, pth, npth, drill,
                        mount_drill, (x0, y0), (x1 - x0, y1 - y0), islands, *manual_tracks(tree, layers, locked), layers,
-                       renamed, foreign)
+                       renamed, foreign, tongues)
 
 
 def read_chevron(fp, by_place, art):
@@ -529,23 +572,24 @@ def read_chevron(fp, by_place, art):
 
 
 def read_island(fp, holes, ties, art):
-    """An Island, adding its square to the drawing. Its tie is a track, which board_art() has already. The tie
-    says which of the four holes round it the island belongs to; the net alone does not, once a plan is applied."""
-    x, y, _ = footprint_place(fp)
-    pad = kids(fp, "pad")[0]
+    """An Island, adding its square and tab to the drawing. Its tie is a track, which board_art() has already. The
+    tie says which of the four holes round it the island belongs to; the net alone does not, once a plan is applied."""
+    x, y, angle = footprint_place(fp)
+    pad, *others = kids(fp, "pad")
     half = float(kid(pad, "size")[1]) / 2
-    art["F.Cu"].append(("region", [(x - half, y - half), (x + half, y - half),
-                                   (x + half, y + half), (x - half, y + half)]))
+    art["F.Cu"].append(rect_region((x - half, y - half, x + half, y + half)))
+    tabs = tuple(pad_rect(x, y, angle, other) for other in others)
+    art["F.Cu"] += [rect_region(tab) for tab in tabs]
     net = pad_net(pad)
     near = lambda h, p: math.hypot(h.x - p[0], h.y - p[1])
     for start, end in ties:
         for here, there in ((start, end), (end, start)):
             if math.hypot(here[0] - x, here[1] - y) < 0.001:
-                return Island(x, y, half, min(holes.values(), key=lambda h: near(h, there)))
+                return Island(x, y, half, min(holes.values(), key=lambda h: near(h, there)), tabs)
     tied = [h for h in holes.values() if h.net == net]
     if not tied:
         raise NotAPlacedBoard(f"island {reference(fp)} has no hole with its net; regenerate the board")
-    return Island(x, y, half, min(tied, key=lambda h: near(h, (x, y))))
+    return Island(x, y, half, min(tied, key=lambda h: near(h, (x, y))), tabs)
 
 
 def read_part(fp):
