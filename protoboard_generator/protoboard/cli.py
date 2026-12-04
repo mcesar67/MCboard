@@ -77,14 +77,15 @@ def mount_sides(args):
 
 
 def fit_grid(args):
-    """Set --cols from --width and --rows from --height: the most that fit, with --rows lowered to a number with
-    which the board ends on a whole bus. Exits if not even one column or one whole bus fits."""
+    """Set --cols from --width and --rows from --height where not given: the most that fit, with --rows lowered to
+    a number with which the board ends on a whole bus. Exits if not even one column or one whole bus fits, or if
+    the --cols or --rows given do not fit."""
     trial = argparse.Namespace(**vars(args))
     trial.width = trial.height = None  # the board's own size, before the margins grow to the one asked for
     least = min(args.margin, args.margin_plain)
-    if args.width is not None:
+    if args.cols is None:
         trial.cols = max(1, int((args.width - 2 * least) / args.pitch + 1e-9) + 1)
-    if args.height is not None:
+    if args.rows is None:
         trial.rows = ideal_rows(max(2, int((args.height - 2 * least) / args.pitch + 1e-9) + 1), args.pattern)[0]
     while True:
         too_wide = too_tall = False
@@ -96,6 +97,12 @@ def fit_grid(args):
                 break
         else:
             too_wide, too_tall = trial.cols < 1, trial.rows is None or trial.rows < 2
+        for given, too_big, axis, option, adjective in ((args.cols, too_wide, 0, "width", "wide"),
+                                                         (args.rows, too_tall, 1, "height", "tall")):
+            if too_big and given is not None:
+                least = Board(trial).board_size()[axis]
+                sys.exit(f"--{'cols' if axis == 0 else 'rows'} {given} needs a board at least {least:.2f} mm "
+                         f"{adjective}, more than --{option} {getattr(args, option):g}.")
         if too_wide and trial.cols <= 1 or too_tall and (trial.rows is None or trial.rows <= 2):
             what = ("--width", "column") if too_wide else \
                 ("--height", "whole bus" if has_bus(args.pattern) else "whole group")
@@ -104,6 +111,7 @@ def fit_grid(args):
             trial.cols -= 1
         if too_tall:
             trial.rows = ideal_rows(trial.rows - 1, args.pattern)[0]
+    args.fitted = [name for name in ("cols", "rows") if getattr(args, name) is None]
     args.cols, args.rows = trial.cols, trial.rows
 
 
@@ -112,18 +120,16 @@ def main():
     ap = argparse.ArgumentParser(
         description="Generate a protoboard of buses and vertical strips with chevron jumpers between them, as a "
                     "KiCad project.")
-    across = ap.add_mutually_exclusive_group(required=True)
-    across.add_argument("--cols", type=int, help="number of hole columns")
-    across.add_argument("--width", type=float,
-                        help="board width in mm, in place of --cols: as many columns as fit, and the margins "
-                             "grow to make up the rest, as --array-x says")
-    down = ap.add_mutually_exclusive_group(required=True)
-    down.add_argument("--height", type=float,
-                      help="board height in mm, in place of --rows: as many rows as fit, down to a number with "
-                           "which the board ends on a whole bus, and the margins grow as --array-y says")
-    down.add_argument("--rows", type=int,
+    ap.add_argument("--cols", type=int, help="number of hole columns; give --cols, --width or both")
+    ap.add_argument("--width", type=float,
+                    help="board width in mm. Without --cols, as many columns as fit. The margins grow to make up "
+                         "the rest, as --array-x says")
+    ap.add_argument("--rows", type=int,
                     help="number of rows, spaces of --pattern included, ideally ending on a bus: 6k+1 with the "
-                         "default --pattern")
+                         "default --pattern; give --rows, --height or both")
+    ap.add_argument("--height", type=float,
+                    help="board height in mm. Without --rows, as many rows as fit, down to a number with which the "
+                         "board ends on a whole bus. The margins grow to make up the rest, as --array-y says")
     ap.add_argument("-o", "--out",
                     help="output .kicad_pcb file, whose folder and name are used for all the other files, or a "
                          "folder, given with a final slash or already there, for the default name "
@@ -210,6 +216,10 @@ def main():
                     help=f"the KiCad version whose file format to write ({KICAD_DEFAULT}). A newer KiCad opens the "
                          "board of an older one, but not the other way round")
     args = ap.parse_args()
+    if args.cols is None and args.width is None:
+        ap.error("give --cols, --width or both")
+    if args.rows is None and args.height is None:
+        ap.error("give --rows, --height or both")
 
     # Fill in the defaults that depend on other options, and reject the impossible ones
     if args.margin is None:
@@ -275,10 +285,10 @@ def main():
     print(f"{args.out}: {args.cols}x{hole_rows} holes ({n_holes}){grid}, {n_jumpers} chevrons, "
           + (f"{board.n_top_chevrons} on top, {board.n_islands} islands, " if board.n_top_chevrons else "") +
           f"{len(board.nets) - 1} nets, board {width:.2f} x {height:.2f} mm")
-    if args.width is not None or args.height is not None:
-        fitted = [f"{name} {size:g} mm: {count} {what}" for name, size, count, what in
-                  (("width", args.width, args.cols, "columns"), ("height", args.height, args.rows, "rows"))
-                  if size is not None]
+    fitted = [f"{name} {size:g} mm: {count} {what}" for name, size, count, what, option in
+              (("width", args.width, args.cols, "columns", "cols"), ("height", args.height, args.rows, "rows", "rows"))
+              if option in getattr(args, "fitted", [])]
+    if fitted:
         print(f"Fitted to {', '.join(fitted)}.")
     if board.mount_info:
         print(f"Mounting holes: {board.mount_info[0]}")
