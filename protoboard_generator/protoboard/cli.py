@@ -76,13 +76,52 @@ def mount_sides(args):
     return sides
 
 
+def fit_grid(args):
+    """Set --cols from --width and --rows from --height: the most that fit, with --rows lowered to a number with
+    which the board ends on a whole bus. Exits if not even one column or one whole bus fits."""
+    trial = argparse.Namespace(**vars(args))
+    trial.width = trial.height = None  # the board's own size, before the margins grow to the one asked for
+    least = min(args.margin, args.margin_plain)
+    if args.width is not None:
+        trial.cols = max(1, int((args.width - 2 * least) / args.pitch + 1e-9) + 1)
+    if args.height is not None:
+        trial.rows = ideal_rows(max(2, int((args.height - 2 * least) / args.pitch + 1e-9) + 1), args.pattern)[0]
+    while True:
+        too_wide = too_tall = False
+        if trial.cols >= 1 and trial.rows is not None and trial.rows >= 2:
+            width, height = Board(trial).board_size()
+            too_wide = args.width is not None and width > args.width + 1e-6
+            too_tall = args.height is not None and height > args.height + 1e-6
+            if not too_wide and not too_tall:
+                break
+        else:
+            too_wide, too_tall = trial.cols < 1, trial.rows is None or trial.rows < 2
+        if too_wide and trial.cols <= 1 or too_tall and (trial.rows is None or trial.rows <= 2):
+            what = ("--width", "column") if too_wide else \
+                ("--height", "whole bus" if has_bus(args.pattern) else "whole group")
+            sys.exit(f"{what[0]} is too small: not even one {what[1]} fits, with these margins and mounting holes.")
+        if too_wide:
+            trial.cols -= 1
+        if too_tall:
+            trial.rows = ideal_rows(trial.rows - 1, args.pattern)[0]
+    args.cols, args.rows = trial.cols, trial.rows
+
+
 def main():
     """Parse the options, build the board and write all the output files."""
     ap = argparse.ArgumentParser(
         description="Generate a protoboard of buses and vertical strips with chevron jumpers between them, as a "
                     "KiCad project.")
-    ap.add_argument("--cols", type=int, required=True, help="number of hole columns")
-    ap.add_argument("--rows", type=int, required=True,
+    across = ap.add_mutually_exclusive_group(required=True)
+    across.add_argument("--cols", type=int, help="number of hole columns")
+    across.add_argument("--width", type=float,
+                        help="board width in mm, in place of --cols: as many columns as fit, and the margins "
+                             "grow to make up the rest, as --array-x says")
+    down = ap.add_mutually_exclusive_group(required=True)
+    down.add_argument("--height", type=float,
+                      help="board height in mm, in place of --rows: as many rows as fit, down to a number with "
+                           "which the board ends on a whole bus, and the margins grow as --array-y says")
+    down.add_argument("--rows", type=int,
                     help="number of rows, spaces of --pattern included, ideally ending on a bus: 6k+1 with the "
                          "default --pattern")
     ap.add_argument("-o", "--out",
@@ -147,9 +186,10 @@ def main():
                              "grow if needed. Alignment is left, right or centre (top, bottom or centre on "
                              "the left and right sides). A side not given is automatic")
     ap.add_argument("--array-x", choices=["centre", "left", "right"], default="centre",
-                    help="where the grid of holes goes when the mounting holes make the board wider (centre)")
+                    help="where the grid of holes goes when the mounting holes or --width make the board wider "
+                         "(centre)")
     ap.add_argument("--array-y", choices=["centre", "top", "bottom"], default="centre",
-                    help="the same when they make it taller (centre)")
+                    help="the same when they or --height make it taller (centre)")
     ap.add_argument("--mount-drill", type=float, default=3.2,
                     help="mounting hole diameter in mm (3.2, for M3)")
     ap.add_argument("--no-mount-holes", action="store_true", help="do not add mounting holes")
@@ -172,12 +212,6 @@ def main():
     args = ap.parse_args()
 
     # Fill in the defaults that depend on other options, and reject the impossible ones
-    if args.out is None:
-        args.out = default_output(args.cols, args.rows)
-    elif args.out.endswith(("/", os.sep)) or Path(args.out).is_dir():
-        args.out = str(Path(args.out) / default_name(args.cols, args.rows))
-    if not args.out.endswith(".kicad_pcb"):
-        args.out += ".kicad_pcb"
     if args.margin is None:
         args.margin = args.margin_plain if args.no_mount_holes else MARGIN_DEFAULT
     if args.wire_layers is not None and not args.working_copy:
@@ -198,13 +232,21 @@ def main():
             sys.exit(f"--text {problem}.")
     if args.top == "smt" and args.silk == "outline":
         sys.exit("--silk outline would cross the chevrons of --top smt; use bars, lines or none.")
-    if args.cols < 1 or args.rows < 2:
-        sys.exit("At least 1 column and 2 rows are required.")
     if min(args.margin, args.margin_plain) < args.pad / 2 + 0.3:
         sys.exit("Margin is too small for the edge pads.")
     if args.mount_spacing < MOUNT_MIN_SPACING or args.mount_spacing % 5:
         sys.exit(f"--mount-spacing must be a multiple of 5 mm, at least {MOUNT_MIN_SPACING}.")
     args.mount_sides = mount_sides(args)
+    if args.width is not None or args.height is not None:
+        fit_grid(args)
+    if args.cols < 1 or args.rows < 2:
+        sys.exit("At least 1 column and 2 rows are required.")
+    if args.out is None:
+        args.out = default_output(args.cols, args.rows)
+    elif args.out.endswith(("/", os.sep)) or Path(args.out).is_dir():
+        args.out = str(Path(args.out) / default_name(args.cols, args.rows))
+    if not args.out.endswith(".kicad_pcb"):
+        args.out += ".kicad_pcb"
     lower, upper = ideal_rows(args.rows, args.pattern)
     if args.rows != lower:
         tries = f"{lower} or {upper}" if lower else f"{upper}"
@@ -233,6 +275,11 @@ def main():
     print(f"{args.out}: {args.cols}x{hole_rows} holes ({n_holes}){grid}, {n_jumpers} chevrons, "
           + (f"{board.n_top_chevrons} on top, {board.n_islands} islands, " if board.n_top_chevrons else "") +
           f"{len(board.nets) - 1} nets, board {width:.2f} x {height:.2f} mm")
+    if args.width is not None or args.height is not None:
+        fitted = [f"{name} {size:g} mm: {count} {what}" for name, size, count, what in
+                  (("width", args.width, args.cols, "columns"), ("height", args.height, args.rows, "rows"))
+                  if size is not None]
+        print(f"Fitted to {', '.join(fitted)}.")
     if board.mount_info:
         print(f"Mounting holes: {board.mount_info[0]}")
         for line in board.mount_report() + board.growth_report():

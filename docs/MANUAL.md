@@ -150,8 +150,21 @@ to `-9`, with a warning.
 
 ## 1.4 Size
 
-`--cols` and `--rows` give the size of the grid. Both are required. The board is the grid plus a margin on each side,
-which holds the labels, the name and the mounting holes.
+`--cols` and `--rows` give the size of the grid. The board is the grid plus a margin on each side, which holds the
+labels, the name and the mounting holes.
+
+To get a board of a given outside size instead, give `--width` in place of `--cols`, `--height` in place of `--rows`,
+or both, in mm. The generator puts in as many columns and rows as fit, taking the margins and mounting holes into
+account. It lowers the rows to a number with which the board ends on a whole bus, then makes the margins grow so that
+the board is exactly that size. `--array-x` and `--array-y` say where the grid goes in the extra room, centred by
+default. The console says what it chose:
+
+```text
+Fitted to width 100 mm: 33 columns, height 80 mm: 25 rows.
+```
+
+The margins are 8.5 mm on the sides with mounting holes and 4 mm on the others. The two longer sides always have
+holes, and the shorter ones only when there is room for them (see [1.8](#18-mounting-holes)).
 
 With the default pattern, use **`rows = 6k + 1`** (7, 13, 19, 25, ...) so that the board starts and ends on a bus.
 With any other number the last group is cut short, and the generator warns and names the nearest numbers that work:
@@ -304,7 +317,7 @@ automatic. The value is `holes x spacing : alignment`, with every part optional:
 The alignment is `centre`, `left` or `right` on the top and bottom, and `centre`, `top` or `bottom` on the sides. It
 can follow any value except `0`, as in `3x40:left`. Spacings are at least 5 mm.
 
-When `3x40` has made the board larger than the grid needs, `--array-x centre|left|right` and `--array-y
+When `3x40`, `--width` or `--height` has made the board larger than the grid needs, `--array-x centre|left|right` and `--array-y
 centre|top|bottom` say where the grid goes in it. Where two sides meet, holes in the same place are one; holes too
 close together are resolved in favour of the side given by hand, and the console says how many were left out.
 
@@ -399,7 +412,7 @@ To choose a pattern for a part, count how many free holes each pin keeps: a stri
 
 | Option | Meaning |
 |---|---|
-| `--cols`, `--rows` | Size of the grid. Required. |
+| `--cols` or `--width`, `--rows` or `--height` | Size of the grid, or of the board in mm. One of each pair is required. |
 | `-o`, `--out` | Output `.kicad_pcb`, or a folder for the default name. |
 | `--pattern` | Row pattern, see [1.5](#15-row-pattern). |
 | `--top plain\|smt` | Top side, see [1.6](#16-top-side-and-smt-parts). |

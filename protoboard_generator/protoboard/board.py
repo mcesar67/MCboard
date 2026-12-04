@@ -98,11 +98,12 @@ class Board:
 
     def margins(self):
         """({side: margin}, (x, y) slack). A side without mounting holes only needs room for its labels, and
-        when the holes need a larger board, the room left over goes where --array-x and --array-y say."""
+        when the holes need a larger board, the room left over goes where --array-x and --array-y say. So does
+        what is left to reach --width and --height. The slack is only what the holes add."""
         a = self.args
         sides = ("top", "bottom", "left", "right")
         if a.no_mount_holes:
-            return dict.fromkeys(sides, a.margin), (0, 0)
+            return self.fill(dict.fromkeys(sides, a.margin), 0, 0), (0, 0)
         corner_sides = self.corner_sides()
         stretched = self.stretched_array()
         short = stretched[1] if self.corner_strips_horizontal() else stretched[0]
@@ -119,13 +120,24 @@ class Board:
         need_x, need_y = self.line_needs()
         slack_x = max(0, need_x + 2 * MOUNT_TO_EDGE - margin["left"] - margin["right"] - (a.cols - 1) * a.pitch)
         slack_y = max(0, need_y + 2 * MOUNT_TO_EDGE - margin["top"] - margin["bottom"] - (a.rows - 1) * a.pitch)
+        return self.fill(margin, slack_x, slack_y), (slack_x, slack_y)
+
+    def fill(self, margin, slack_x, slack_y):
+        """Return the margins grown by the slack, or more to reach --width and --height, split as --array-x and
+        --array-y say."""
+        a = self.args
+        grow_x, grow_y = slack_x, slack_y
+        if a.width is not None:
+            grow_x = max(grow_x, a.width - margin["left"] - margin["right"] - (a.cols - 1) * a.pitch)
+        if a.height is not None:
+            grow_y = max(grow_y, a.height - margin["top"] - margin["bottom"] - (a.rows - 1) * a.pitch)
         before_x = {"left": 0, "right": 1}.get(a.array_x, 0.5)
         before_y = {"top": 0, "bottom": 1}.get(a.array_y, 0.5)
-        margin["left"] += slack_x * before_x
-        margin["right"] += slack_x * (1 - before_x)
-        margin["top"] += slack_y * before_y
-        margin["bottom"] += slack_y * (1 - before_y)
-        return margin, (slack_x, slack_y)
+        margin["left"] += grow_x * before_x
+        margin["right"] += grow_x * (1 - before_x)
+        margin["top"] += grow_y * before_y
+        margin["bottom"] += grow_y * (1 - before_y)
+        return margin
 
     def net(self, name):
         """Return (number, name) of a net, adding it to the table the first time it is seen."""
