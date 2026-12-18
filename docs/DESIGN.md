@@ -164,7 +164,9 @@ Two test boards of 16 variants each compared the number of teeth (1 to 4), the a
 dam (0.15 to 0.30), the cut (0.65 and 0.70), width (0.8 and 1.0), the neck, and a dam that follows the zigzag against a
 straight one. What closed best was a small gap and a small dam, so that what they give up goes to the land, with the
 neck. The default puts these together: gap 0.15 as S9, dam 0.15 as S6, and a neck as S12, which no single variant
-had. The test boards had 0.5 strip tracks, as the default.
+had. The test boards had 0.5 strip tracks, as the default. Boards with this default geometry, with a plain top side,
+have since been fabricated and soldered: the chevrons close easily and quickly. The chevrons that `--top smt` adds on
+the top side have not been fabricated.
 
 Fab figures (checked 2026-11-18): JLCPCB makes a mask dam of 0.10 in green, red, yellow, blue and purple at 1 oz, 0.13
 in black and white, 0.20 at 2 oz; PCBWay 0.10 in green, 0.15 in other colours. KiCad's plot of a dam is about 0.01

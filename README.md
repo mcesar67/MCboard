@@ -39,6 +39,12 @@ tracks are on the bottom side, under solder mask. `--pattern` sets other arrange
 `classic`, a breadboard with two rails; `--top smt` adds pads on the top side for SMD parts. See
 [the manual](docs/MANUAL.md#15-row-pattern).
 
+**The chevrons are now very easy to close.** Their geometry has changed since the first version. On boards made with
+MCboard 1.0, 1.1 or 2.0 they were very hard to bridge, because the solder ran into the holes. Since 2.1 a thin dam of
+solder mask keeps the solder on the chevron, and the gap is narrower. Boards with the new chevrons have been fabricated
+and soldered, and they close easily and quickly. If you have files from an earlier version, generate the board again
+before ordering it. The reasons are in the [design notes](docs/DESIGN.md#chevron).
+
 ## Quick start
 
 You need Python 3 and nothing else; KiCad is needed only to check the board or place a circuit on it.
@@ -70,6 +76,8 @@ is in the [user manual](docs/MANUAL.md).
 
 ## Limits
 
+- Boards with `--top smt` have not been fabricated or soldered yet: the fit of the SMD parts is worked out from typical
+  package sizes. Solder a sample first.
 - With `--top smt`, excess solder can close a chevron hidden under a part.
 - The planner is a heuristic: it always gives the same plan for the same board, but that plan may not have the fewest
   wires or chevrons, and placement decides whether a plan exists at all.
