@@ -66,8 +66,8 @@ them open, and the buses only under the module.
 - `b+3+2` is the 2+3 period upside down (index `m` becomes `6 - m`), so every rule here holds for it once turned over.
 - Two bus rows have nothing between them, no chevron and no track: a closed jumper between rails would short two
   supplies, and the rails are reached from the groups anyway. The silkscreen draws a plain line there.
-- A space (`s`) has no hole, chevron, track or silkscreen, so it is where strips end for good. `classic` gives 7.62 mm
-  between the last hole of one strip of 5 and the first of the next, the row spacing of a narrow DIP.
+- A space (`s`) has no hole, chevron, track or connection silkscreen, so it is where strips end for good. `classic`
+  gives 7.62 mm between the last hole of one strip of 5 and the first of the next, the row spacing of a narrow DIP.
 - Rows are counted two ways. `--rows`, the name on the board and the drawing count grid rows, spaces included, because
   the size of the board follows from them. Row letters and net names count hole rows, as on a breadboard, which is also
   how the planner sees the board: it reads only the holes. The planner measures obstacles and wire costs by row
@@ -278,7 +278,7 @@ The generator writes these itself, without KiCad, from a copy of the geometry ke
 - Both PDFs, the generator's and the plan's, go through `write_unlocked()`: a file held open by a viewer, as on Windows,
   becomes `<name>-2.pdf`, up to `-9` (`PDF_LOCKED_TRIES`), rather than a traceback after the work is done.
 
-## Top silkscreen
+## Silkscreen
 
 - `bars`: a bar over each track between joined holes, and a 0.15 line halfway between rows at each group boundary,
   from 1.15 before the first column to 1.15 after the last, which needs no extra margin. With `--top smt` it breaks at
@@ -286,6 +286,11 @@ The generator writes these itself, without KiCad, from a copy of the geometry ke
 - `outline` would cross the chevrons of `--top smt`, so the two are refused together.
 - The bars are filled polygons: `gr_poly` on the board and regions in the Gerbers and PDF. Each curved end is straight
   pieces tangent to the clearance circle, so no piece cuts into it.
+- Column guides, `column_guides()`: a line of `--silk-width` halfway between two columns, every `COLUMN_GUIDE_EVERY`
+  (5), from 1.15 above the first row to 1.15 below the last, which stays clear of the labels. None goes outside the
+  grid, so a board whose columns are a multiple of 5 has none after the last. The bottom always has them, whatever
+  `--silk` says. The top has them unless `--top smt`, whose side chevrons they would cross, or `--silk outline`, whose
+  capsules they would run into. They cross buses and spaces without a break: under the line there is only masked copper.
 
 ## Planner
 
@@ -535,7 +540,7 @@ kicad-cli pcb drc --severity-all -o /tmp/check/drc.rpt /tmp/check/proto.kicad_pc
 - A clean result has 0 violations and 0 unconnected pads. Check `--top smt` too.
 - After changing anything drawn, compare the zip with `kicad-cli pcb export gerbers` and `export drill` on the same
   `.kicad_pcb`: same geometry, shifted by the origin (KiCad: x + 50, y - 50 - board height, by default). Also export and
-  look at B.Cu, B.Mask and F.SilkS.
+  look at B.Cu, B.Mask, F.SilkS and B.SilkS.
 - KiCad's own mask Gerber is regions merged with `solder_mask_min_width`, so compare openings by region. Every hole,
   chevron, island and mounting hole has its own, and a tongue shares its hole's: a 6x13 with `--top smt` has 148 on
   F.Mask (78 holes, 50 chevrons, 16 islands, 4 mounting holes) and 118 on B.Mask; fewer means a web was closed. The narrowest web, a dam, is 0.14 in

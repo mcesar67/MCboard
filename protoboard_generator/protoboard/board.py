@@ -5,7 +5,7 @@ Used in this order: Board(args), build(), text(). Sections of the class:
 
   setup and addressing     margins, grid position of a hole, nets
   items                    holes, chevrons, islands, tracks: everything on copper
-  top silkscreen           what shows the connections, then text and labels
+  silkscreen               what shows the connections, the column guides, then text and labels
   mounting holes           the strips of unplated holes
   name                     finding a place for 'MCboard <cols>x<rows>'
   build                    calls all of the above in order
@@ -16,8 +16,8 @@ import re
 import sys
 import uuid
 
-from .constants import (FORMAT_VERSIONS, GERBER_LAYERS, ISLAND_SIDE, ISLAND_TAB_REACH, ISLAND_TAB_WIDTH,
-                        ISLAND_TIE, ISLAND_TIE_INTO_PAD, TONGUE_NECK, TONGUE_WIDTH,
+from .constants import (COLUMN_GUIDE_EVERY, FORMAT_VERSIONS, GERBER_LAYERS, ISLAND_SIDE, ISLAND_TAB_REACH,
+                        ISLAND_TAB_WIDTH, ISLAND_TIE, ISLAND_TIE_INTO_PAD, TONGUE_NECK, TONGUE_WIDTH,
                         LABEL_CHAR_WIDTH, LABEL_GAP, LABEL_THICKNESS, LABEL_TO_EDGE,
                         MOUNT_TO_EDGE, MOUNT_TO_LABEL, NAME_GAP, NAME_GAP_TOP, NAME_TO_EDGE, SILK_BAR_SLACK,
                         CHEVRON_LAYER_NAME, DAM_MIN, LAND_MIN, SILK_BAR_STEPS, SILK_TO_PAD, SOLDER_MASK_MIN_WEB,
@@ -631,15 +631,15 @@ class Board:
             f' (layer "B.Cu") {net} (uuid "{new_uuid()}"))'
         )
 
-    # ---------- top silkscreen ----------
+    # ---------- silkscreen ----------
 
-    def silk_line(self, x1, y1, x2, y2):
-        """Draw a line on the top silkscreen."""
-        self.art["F.SilkS"].append(("line", x1, y1, x2, y2, self.args.silk_width))
+    def silk_line(self, x1, y1, x2, y2, layer="F.SilkS"):
+        """Draw a line on a silkscreen, the top one by default."""
+        self.art[layer].append(("line", x1, y1, x2, y2, self.args.silk_width))
         self.items.append(
             f"  (gr_line (start {fmt(x1)} {fmt(y1)}) (end {fmt(x2)} {fmt(y2)})"
             f" (stroke (width {fmt(self.args.silk_width)}) (type solid))"
-            f' (layer "F.SilkS") (uuid "{new_uuid()}"))'
+            f' (layer "{layer}") (uuid "{new_uuid()}"))'
         )
 
     def silk_polygon(self, points):
@@ -796,6 +796,25 @@ class Board:
                 sys.exit("Not enough room between holes for the 'outline' silkscreen style.")
             for run in self.connection_runs():
                 self.silk_capsule(*run)
+
+    def column_guides(self):
+        """Thin vertical lines every COLUMN_GUIDE_EVERY columns, between two columns and never outside the grid, to
+        help count them. They go on the bottom, and on top unless --top smt or --silk outline leaves no room."""
+        a = self.args
+        guides = range(COLUMN_GUIDE_EVERY, a.cols, COLUMN_GUIDE_EVERY)
+        if not guides:
+            return
+        opening = max(a.pad, a.chev_width) / 2 + a.mask_margin
+        if a.pitch / 2 - a.silk_width / 2 < opening + SILK_TO_PAD - 1e-9:
+            print("Warning: no room between columns for the silkscreen lines every "
+                  f"{COLUMN_GUIDE_EVERY} columns, which were left out.", file=sys.stderr)
+            return
+        layers = ["B.SilkS"] if a.top == "smt" or a.silk == "outline" else ["F.SilkS", "B.SilkS"]
+        reach = self.silk_clear_radius()
+        for layer in layers:
+            for c in guides:
+                x = self.x(c) - a.pitch / 2
+                self.silk_line(x, self.y(0) - reach, x, self.y(a.rows - 1) + reach, layer)
 
     # Text is drawn by KiCad from the gr_text item, and for the Gerbers from the font file, which holds
     # KiCad's own glyphs. Mirroring and rotating below must therefore do what KiCad does.
@@ -1143,6 +1162,7 @@ class Board:
         self.n_islands = self.islands() if a.top == "smt" else 0
         self.n_tongues = sum(len(self.tongue_directions(r)) for r in self.pattern.hole_rows) * cols
         self.silkscreen()
+        self.column_guides()
         self.labels()
         self.mount_info = None if a.no_mount_holes else self.mounting_holes()
         self.add_name()

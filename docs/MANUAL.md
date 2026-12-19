@@ -191,7 +191,7 @@ every row of the grid, spaces included.
 |---|---|
 | `2`, `3`, `5`... | A group of that many rows: one strip per column. |
 | `b`, `2b`... | Bus rows. Each is a rail of its own net. |
-| `s`, `2s`... | Spaces: rows with no holes, no chevrons, no tracks and no silkscreen. |
+| `s`, `2s`... | Spaces: rows with no holes, no chevrons, no tracks and no silkscreen but the column lines. |
 | `classic` | The whole pattern `2b+2s+5+2s+5+2s`. It cannot be combined with other elements. |
 
 Upper and lower case are the same, and spaces around `+` are ignored. `+` needs no quotes in any shell.
@@ -295,7 +295,12 @@ hidden once the part is soldered, so close and check them before fitting it.
 | `bars` | The default. A bar over each track, and a thin line between groups. With `--top smt` the lines break at the tongues. |
 | `lines` | Short lines between joined holes. |
 | `outline` | A capsule around each group and bus. Not with `--top smt`. |
-| `none` | Nothing. The labels and the name stay. |
+| `none` | No connections. The labels, the name and the column lines stay. |
+
+**Column lines.** A thin vertical line every 5 columns, between columns 5 and 6, 10 and 11 and so on, helps to count
+them. The bottom always has them; the top does not with `--top smt` or `--silk outline`. They run the whole height of
+the grid, spaces included, and there is none outside the first and last columns. If the pads or chevrons are so wide
+that a line does not fit between them, the generator warns and leaves them out.
 
 The column numbers and row letters go on both sides. `--label-size` sets their height (1.0 mm, the fabs' minimum) and
 `--no-labels` leaves them out. Labels that do not fit in the margin are an error.

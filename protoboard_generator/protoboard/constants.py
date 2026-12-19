@@ -46,6 +46,7 @@ TONGUE_NECK = 1.08         # its width where it leaves the pad, narrower to keep
 ISLAND_TIE = 0.4           # the track, under the mask, from an island to its hole's pad
 ISLAND_TIE_INTO_PAD = 0.05 # how far the centre of that track ends inside the pad's outer edge
 SILK_TO_PAD = 0.15         # pad (mask opening) to silkscreen clearance
+COLUMN_GUIDE_EVERY = 5     # columns between the vertical silkscreen lines that help to count them
 SILK_BAR_STEPS = 6         # straight pieces in each curved end of a silkscreen bar
 SILK_BAR_SLACK = 0.001     # so that rounding of a coordinate does not break that clearance
 LABEL_THICKNESS = 0.15     # minimum line width for silkscreen text (JLCPCB, PCBWay)

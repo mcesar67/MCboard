@@ -30,6 +30,8 @@ chevrons, to the groups beside them. s is a space, a row with nothing on it:
   over each track and a line between groups ('bars'), short lines between holes
   ('lines') or a capsule around each group and bus ('outline'), keeping the fab's
   pad-to-silkscreen clearance. The 'bars' lines break at the chevrons of --top smt.
+- A thin vertical line every 5 columns helps to count them, on the bottom
+  silkscreen and, without --top smt or --silk outline, on the top one too.
 - Both silkscreens label the columns (1, 2, ...) along the top and bottom edges
   of the grid and the rows (A, B, ..., Z, AA, AB, ...) along the left and right
   edges. Bottom text is mirrored so that it reads correctly from that side.

@@ -174,7 +174,9 @@ def main():
     ap.add_argument("--silk", choices=["bars", "outline", "lines", "none"], default="bars",
                     help="top silkscreen showing the connections: a bar over each track and a line "
                          "between groups (bars), a capsule around each group and bus (outline, not "
-                         "with --top smt), short lines between holes (lines) or nothing (none)")
+                         "with --top smt), short lines between holes (lines) or nothing (none). The vertical "
+                         "lines every 5 columns are apart from this: always on the bottom, and on top "
+                         "except with outline or --top smt")
     ap.add_argument("--silk-width", type=float, default=0.15, help="silkscreen line width in mm (0.15)")
     ap.add_argument("--label-size", type=float, default=1.0,
                     help="height of the column and row labels in mm (1.0)")
